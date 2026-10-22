@@ -1153,6 +1153,7 @@
     "Channel types": "채널 유형",
     "Channel types you can use when binding this plugin.": "이 플러그인을 연결할 때 사용할 수 있는 채널 유형입니다.",
     "Channel updated successfully": "채널이 성공적으로 업데이트되었습니다",
+    "Channel-level body passthrough applies to all routes. Requests to routes that require format conversion will fail. To enable passthrough for selected routes only, use the route-level switches instead.": "채널 단위 본문 패스스루는 모든 경로에 적용됩니다. 형식 변환이 필요한 경로로 가는 요청은 실패합니다. 일부 경로에만 패스스루를 켜려면 경로별 스위치를 사용하세요.",
     "Channel-specific settings (JSON format)": "채널별 설정(JSON 형식)",
     "Channel:": "채널:",
     "channel(s)? This action cannot be undone.": "채널을 처리하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
