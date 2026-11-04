@@ -70,7 +70,7 @@ func TestUserQuotaDriftIgnoresOtherNodePendingWindow(t *testing.T) {
 }
 
 // Spec §4.7 step 3: the second observation must be at least SYNC_FREQUENCY after the
-// first. Two concurrent re-reads at the FreshUntil boundary see the same values in the
+// first. Two concurrent re-reads at the CacheExpiresAt boundary see the same values in the
 // same second while another node's delta may still be pending; that is not drift.
 func TestUserQuotaDriftRequiresSyncIntervalBetweenObservations(t *testing.T) {
 	calls := captureDrift(t)
@@ -129,14 +129,14 @@ func TestUserQuotaDriftEndToEndReportsUnexplainedDifference(t *testing.T) {
 	_, err = cacheApplyUserQuotaDelta(user.Id, -100)
 	require.NoError(t, err)
 
-	setHashField(t, user.Id, "FreshUntil", 1)
+	expireUserInfo(t, user.Id)
 	got, err := GetUserCache(user.Id) // first observation: remember only
 	require.NoError(t, err)
 	require.Equal(t, 900, got.Quota)
 	require.Empty(t, *calls)
 
 	clock.advance()
-	setHashField(t, user.Id, "FreshUntil", 1)
+	expireUserInfo(t, user.Id)
 	_, err = GetUserCache(user.Id) // second observation: unchanged cache and diff
 	require.NoError(t, err)
 	require.Equal(t, []driftCall{{user.Id, 900, 1000, -100}}, *calls)
@@ -159,7 +159,7 @@ func TestUserQuotaDriftEndToEndSilentWhileBatchPending(t *testing.T) {
 
 	for i := 0; i < 3; i++ {
 		clock.advance()
-		setHashField(t, user.Id, "FreshUntil", 1)
+		expireUserInfo(t, user.Id)
 		got, err := GetUserCache(user.Id)
 		require.NoError(t, err)
 		require.Equal(t, 900, got.Quota)
