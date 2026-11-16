@@ -28,6 +28,8 @@ export type OidcAuthorizeParams = {
   nonce?: string
   code_challenge?: string
   code_challenge_method?: string
+  /** Native client only: the device label shown on the confirmation screen. */
+  device_name?: string
 }
 
 export type OidcAuthorizeResponse = {
@@ -36,7 +38,15 @@ export type OidcAuthorizeResponse = {
   error?: string
   message?: string
   message_key?: string
-  data?: { redirect_url: string }
+  data?: {
+    redirect_url?: string
+    /** Native client: the server wants the user to confirm before it issues a code. */
+    needs_confirmation?: boolean
+    username?: string
+    device_name?: string
+    /** Where to send the browser when the user declines. */
+    cancel_url?: string
+  }
 }
 
 const AUTHORIZE_PARAM_NAMES = [
@@ -48,6 +58,7 @@ const AUTHORIZE_PARAM_NAMES = [
   'nonce',
   'code_challenge',
   'code_challenge_method',
+  'device_name',
 ] as const satisfies readonly (keyof OidcAuthorizeParams)[]
 
 /** The authorize parameters exactly as Open WebUI put them in the query. */
@@ -68,13 +79,18 @@ export function readAuthorizeParams(search: string): OidcAuthorizeParams {
  * send the browser to a bare /sign-in and lose the authorize request.
  */
 export async function authorizeOidc(
-  params: OidcAuthorizeParams
+  params: OidcAuthorizeParams,
+  confirmed = false
 ): Promise<{ status: number; body: OidcAuthorizeResponse | null }> {
   try {
     const res = await api.post<OidcAuthorizeResponse>(
       '/api/oauth2/authorize',
-      params,
-      { skipAuthRefresh: true, skipErrorHandler: true, skipBusinessError: true }
+      confirmed ? { ...params, confirmed: true } : params,
+      {
+        skipAuthRefresh: true,
+        skipErrorHandler: true,
+        skipBusinessError: true,
+      }
     )
     return { status: res.status, body: res.data }
   } catch (err) {

@@ -22,13 +22,15 @@ import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
 
+import { logout } from '@/features/auth/api'
 import {
+  clearAuthenticatedClientState,
   clearAuthentication,
   refreshAuthentication,
   resolveAuthentication,
 } from '@/lib/auth-session'
 
-import { authorizeOidc } from '../api'
+import { authorizeOidc, readAuthorizeParams } from '../api'
 import { OidcAuthorizePage } from '../components/oidc-authorize-page'
 import { replaceLocation } from '../lib/location'
 
@@ -41,10 +43,16 @@ vi.mock('@tanstack/react-router', async (importOriginal) => ({
 vi.mock('@/features/auth/auth-layout', () => ({
   AuthLayout: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }))
+vi.mock('@tanstack/react-query', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tanstack/react-query')>()),
+  useQueryClient: () => ({}),
+}))
+vi.mock('@/features/auth/api', () => ({ logout: vi.fn() }))
 vi.mock('@/lib/auth-session', () => ({
   resolveAuthentication: vi.fn(),
   refreshAuthentication: vi.fn(),
   clearAuthentication: vi.fn(),
+  clearAuthenticatedClientState: vi.fn(),
 }))
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
@@ -254,4 +262,139 @@ it('reports a failed session check instead of asking for a password', async () =
   expect(await screen.findByText('Request failed')).toBeInTheDocument()
   expect(navigate).not.toHaveBeenCalled()
   expect(authorizeOidc).not.toHaveBeenCalled()
+})
+
+const NATIVE_QUERY =
+  '?response_type=code&client_id=aionui&redirect_uri=http%3A%2F%2F127.0.0.1%3A4321%2Fapi%2Fnewapi%2Flogin%2Fcallback&state=s-1&code_challenge=c_h-a&code_challenge_method=S256&device_name=my-laptop'
+const CANCEL_URL =
+  'http://127.0.0.1:4321/api/newapi/login/callback?error=access_denied&state=s-1'
+const CONFIRM = {
+  status: 200,
+  body: {
+    success: true,
+    data: {
+      needs_confirmation: true,
+      username: 'alice',
+      device_name: 'my-laptop',
+      cancel_url: CANCEL_URL,
+    },
+  },
+}
+
+it('forwards device_name from the query', () => {
+  expect(readAuthorizeParams(NATIVE_QUERY)).toMatchObject({
+    client_id: 'aionui',
+    device_name: 'my-laptop',
+  })
+})
+
+it('shows the confirmation screen for a native client', async () => {
+  window.history.replaceState({}, '', `/oauth2/authorize${NATIVE_QUERY}`)
+  vi.mocked(authorizeOidc).mockResolvedValue(CONFIRM)
+  render(<OidcAuthorizePage />)
+
+  expect(await screen.findByText(/Account: alice/)).toBeInTheDocument()
+  expect(screen.getByText(/my-laptop/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Allow' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+  expect(replaceLocation).not.toHaveBeenCalled()
+  expect(authorizeOidc).toHaveBeenCalledTimes(1)
+  expect(vi.mocked(authorizeOidc).mock.calls[0]).toEqual([
+    readAuthorizeParams(NATIVE_QUERY),
+  ])
+})
+
+it('shows the nameless sentence when the device name is empty', async () => {
+  window.history.replaceState({}, '', `/oauth2/authorize${NATIVE_QUERY}`)
+  vi.mocked(authorizeOidc).mockResolvedValue({
+    ...CONFIRM,
+    body: {
+      success: true,
+      data: { ...CONFIRM.body.data, device_name: '' },
+    },
+  })
+  render(<OidcAuthorizePage />)
+
+  expect(
+    await screen.findByText(
+      'The AionUi client is requesting an API token for your account.'
+    )
+  ).toBeInTheDocument()
+})
+
+it('Allow re-posts with confirmed and follows the redirect', async () => {
+  window.history.replaceState({}, '', `/oauth2/authorize${NATIVE_QUERY}`)
+  const redirect =
+    'http://127.0.0.1:4321/api/newapi/login/callback?code=c&state=s-1'
+  vi.mocked(authorizeOidc)
+    .mockResolvedValueOnce(CONFIRM)
+    .mockResolvedValueOnce({
+      status: 200,
+      body: { success: true, data: { redirect_url: redirect } },
+    })
+  render(<OidcAuthorizePage />)
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Allow' }))
+
+  await waitFor(() => expect(replaceLocation).toHaveBeenCalledWith(redirect))
+  expect(authorizeOidc).toHaveBeenCalledTimes(2)
+  expect(vi.mocked(authorizeOidc).mock.calls[1]).toEqual([
+    readAuthorizeParams(NATIVE_QUERY),
+    true,
+  ])
+})
+
+it('Allow sends a 401 back to sign-in', async () => {
+  window.history.replaceState({}, '', `/oauth2/authorize${NATIVE_QUERY}`)
+  vi.mocked(authorizeOidc)
+    .mockResolvedValueOnce(CONFIRM)
+    .mockResolvedValue({ status: 401, body: null })
+  vi.mocked(refreshAuthentication).mockResolvedValue({ kind: 'anonymous' })
+  render(<OidcAuthorizePage />)
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Allow' }))
+
+  await waitFor(() =>
+    expect(navigate).toHaveBeenCalledWith({
+      to: '/sign-in',
+      search: { redirect: `/oauth2/authorize${NATIVE_QUERY}` },
+      replace: true,
+    })
+  )
+  expect(clearAuthentication).toHaveBeenCalledWith(false)
+})
+
+it('Cancel goes to cancel_url', async () => {
+  window.history.replaceState({}, '', `/oauth2/authorize${NATIVE_QUERY}`)
+  vi.mocked(authorizeOidc).mockResolvedValue(CONFIRM)
+  render(<OidcAuthorizePage />)
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+
+  expect(replaceLocation).toHaveBeenCalledWith(CANCEL_URL)
+  expect(authorizeOidc).toHaveBeenCalledTimes(1)
+})
+
+it('signs out and returns to sign-in for a different account', async () => {
+  window.history.replaceState({}, '', `/oauth2/authorize${NATIVE_QUERY}`)
+  vi.mocked(authorizeOidc).mockResolvedValue(CONFIRM)
+  vi.mocked(logout).mockResolvedValue({ success: true, message: '' })
+  render(<OidcAuthorizePage />)
+
+  await userEvent.click(
+    await screen.findByRole('button', {
+      name: 'Sign in with a different account',
+    })
+  )
+
+  await waitFor(() =>
+    expect(navigate).toHaveBeenCalledWith({
+      to: '/sign-in',
+      search: { redirect: `/oauth2/authorize${NATIVE_QUERY}` },
+      replace: true,
+    })
+  )
+  expect(logout).toHaveBeenCalledTimes(1)
+  expect(clearAuthenticatedClientState).toHaveBeenCalledTimes(1)
+  expect(replaceLocation).not.toHaveBeenCalled()
 })
