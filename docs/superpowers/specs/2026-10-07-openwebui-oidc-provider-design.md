@@ -111,6 +111,8 @@ issuer = `strings.TrimRight(system_setting.ServerAddress, "/")`.
 
 클라이언트는 이 하나로 고정이다. 동적 등록·다중 클라이언트는 범위 밖.
 
+이후 secret 없는 두 번째 네이티브 클라이언트(`aionui`, PKCE 전용, loopback 리디렉션)가 추가되었으며, 자세한 내용은 계획 문서 `2026-11-16-newapi-native-client.md` 를 본다.
+
 ## 3. 서명 키 보관과 교체
 
 - **생성**: `oauth2.enabled`가 켜진 상태에서 키가 처음 필요할 때 2048비트 RSA 키를 만들어 옵션 `OIDCSigningCurrentKey`에 JSON `{kid, private_pem, created_at, rotated_at}`으로 저장한다. 옵션 테이블은 세 DB 모두에서 동작하고 이미 비밀을 담고 있으므로 새 테이블을 두지 않는다. 동시 생성 경쟁은 프로세스 내 `sync.Mutex` + 저장 전 재조회로 막는다(다중 노드에서 두 노드가 동시에 만들면 나중 저장이 이기고, 먼저 저장한 노드는 옵션 갱신 이벤트로 다시 읽는다).

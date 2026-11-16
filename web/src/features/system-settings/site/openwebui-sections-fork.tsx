@@ -45,6 +45,9 @@ export const OPENWEBUI_SITE_SECTIONS = [
             settings['oauth2.token_from_key_ttl_seconds'],
           'oauth2.token_from_key_rate_limit':
             settings['oauth2.token_from_key_rate_limit'],
+          'oauth2.native_client_enabled':
+            settings['oauth2.native_client_enabled'],
+          'oauth2.native_client_id': settings['oauth2.native_client_id'],
         }}
       />
     ),

@@ -83,6 +83,8 @@ const defaults: OpenWebUIOAuth2Defaults = {
   'oauth2.token_from_key_client_id': 'openwebui-mcp',
   'oauth2.token_from_key_ttl_seconds': 600,
   'oauth2.token_from_key_rate_limit': 30,
+  'oauth2.native_client_enabled': false,
+  'oauth2.native_client_id': '',
 }
 
 function renderSection(values: Partial<OpenWebUIOAuth2Defaults> = {}) {
@@ -456,4 +458,72 @@ test('warns that any API key becomes an Open WebUI sign-in', () => {
       /any API key works as an Open WebUI sign-in for its owner, admin keys included/
     )
   ).toBeInTheDocument()
+})
+
+const nativeSwitch = () =>
+  screen.getByRole('switch', { name: 'Desktop client sign-in' })
+
+test('the site defaults leave the desktop client off with a blank ID', () => {
+  expect(OPENWEBUI_SITE_DEFAULTS).toMatchObject({
+    'oauth2.native_client_enabled': false,
+    'oauth2.native_client_id': '',
+  })
+})
+
+test('turning the desktop client on saves its ID first, then the switch', async () => {
+  renderSection()
+  await userEvent.click(nativeSwitch())
+  await userEvent.type(
+    screen.getByLabelText('Desktop client ID'),
+    ' my-desktop '
+  )
+  await save()
+  await waitFor(() =>
+    expect(putKeys()).toEqual([
+      'oauth2.native_client_id',
+      'oauth2.native_client_enabled',
+    ])
+  )
+  expect(api.put).toHaveBeenCalledWith('/api/option/', {
+    key: 'oauth2.native_client_id',
+    value: 'my-desktop',
+  })
+  expect(api.put).toHaveBeenCalledWith('/api/option/', {
+    key: 'oauth2.native_client_enabled',
+    value: true,
+  })
+})
+
+test('the desktop client works without the Open WebUI client', async () => {
+  renderSection()
+  await userEvent.click(nativeSwitch())
+  await save()
+  await waitFor(() =>
+    expect(putKeys()).toEqual(['oauth2.native_client_enabled'])
+  )
+})
+
+test('shows the server error when the desktop client ID is refused', async () => {
+  putResults['oauth2.native_client_id'] = {
+    success: false,
+    message: 'client ID clash',
+  }
+  renderSection()
+  await userEvent.type(screen.getByLabelText('Desktop client ID'), 'open-webui')
+  await save()
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith('client ID clash')
+  )
+})
+
+test('shows the desktop client settings from the server options', () => {
+  renderWithClient(
+    getSiteSectionContent('openwebui-integration', {
+      ...OPENWEBUI_SITE_DEFAULTS,
+      'oauth2.native_client_enabled': true,
+      'oauth2.native_client_id': 'desk',
+    } as SiteSettings)
+  )
+  expect(nativeSwitch()).toBeChecked()
+  expect(screen.getByLabelText('Desktop client ID')).toHaveValue('desk')
 })

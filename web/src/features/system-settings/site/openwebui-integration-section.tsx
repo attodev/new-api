@@ -113,6 +113,8 @@ const createOAuth2Schema = (t: TFunction) => {
           .int(rateError)
           .min(1, rateError)
           .max(600, rateError),
+        native_client_enabled: z.boolean(),
+        native_client_id: z.string(),
       })
       .refine(
         (v) => {
@@ -149,6 +151,8 @@ const toFormValues = (
     token_from_key_client_id: d['oauth2.token_from_key_client_id'] ?? '',
     token_from_key_ttl_seconds: d['oauth2.token_from_key_ttl_seconds'] ?? 600,
     token_from_key_rate_limit: d['oauth2.token_from_key_rate_limit'] ?? 30,
+    native_client_enabled: d['oauth2.native_client_enabled'] ?? false,
+    native_client_id: d['oauth2.native_client_id'] ?? '',
   },
 })
 
@@ -164,6 +168,8 @@ const toDefaults = (v: OAuth2Fields): OpenWebUIOAuth2Defaults => ({
   'oauth2.token_from_key_client_id': v.token_from_key_client_id.trim(),
   'oauth2.token_from_key_ttl_seconds': v.token_from_key_ttl_seconds,
   'oauth2.token_from_key_rate_limit': v.token_from_key_rate_limit,
+  'oauth2.native_client_enabled': v.native_client_enabled,
+  'oauth2.native_client_id': v.native_client_id.trim(),
 })
 
 type TextField = Extract<
@@ -173,6 +179,7 @@ type TextField = Extract<
   | 'app_url'
   | 'post_logout_redirect_uri'
   | 'token_from_key_client_id'
+  | 'native_client_id'
 >
 
 type NumberField = Extract<
@@ -254,7 +261,10 @@ export function OpenWebUIOAuth2Section(props: OpenWebUIOAuth2SectionProps) {
     const ok = await saveOptionsInOrder(
       saveOption,
       orderAroundEnableKey(
-        orderAroundEnableKey(updates, 'oauth2.token_from_key_enabled'),
+        orderAroundEnableKey(
+          orderAroundEnableKey(updates, 'oauth2.token_from_key_enabled'),
+          'oauth2.native_client_enabled'
+        ),
         'oauth2.enabled'
       )
     )
@@ -307,6 +317,10 @@ export function OpenWebUIOAuth2Section(props: OpenWebUIOAuth2SectionProps) {
       description: t(
         "Reported by introspection for these tokens; add it to Open WebUI's OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS. Must differ from the Client ID."
       ),
+    },
+    native_client_id: {
+      label: t('Desktop client ID'),
+      placeholder: 'aionui',
     },
   }
 
@@ -389,7 +403,8 @@ export function OpenWebUIOAuth2Section(props: OpenWebUIOAuth2SectionProps) {
       | 'enabled'
       | 'open_in_new_window'
       | 'replace_playground'
-      | 'token_from_key_enabled',
+      | 'token_from_key_enabled'
+      | 'native_client_enabled',
     label: string,
     description: string
   ) => (
@@ -491,6 +506,15 @@ export function OpenWebUIOAuth2Section(props: OpenWebUIOAuth2SectionProps) {
           {renderTextField('token_from_key_client_id')}
           {renderNumberField('token_from_key_ttl_seconds')}
           {renderNumberField('token_from_key_rate_limit')}
+
+          {renderSwitch(
+            'native_client_enabled',
+            t('Desktop client sign-in'),
+            t(
+              'Let the AionUi desktop client sign users in through the browser and receive an API key for their account. Works without the Open WebUI client.'
+            )
+          )}
+          {renderTextField('native_client_id')}
         </SettingsForm>
       </Form>
       <SigningKeyPanel />

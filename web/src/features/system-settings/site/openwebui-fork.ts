@@ -44,6 +44,8 @@ export type OpenWebUISiteSettings = {
   'oauth2.token_from_key_client_id': string
   'oauth2.token_from_key_ttl_seconds': number
   'oauth2.token_from_key_rate_limit': number
+  'oauth2.native_client_enabled': boolean
+  'oauth2.native_client_id': string
   'openwebui.relay_enabled': boolean
   'openwebui.jwt_issuer': string
   'openwebui.jwt_leeway_seconds': number
@@ -64,6 +66,9 @@ export const OPENWEBUI_SITE_DEFAULTS: OpenWebUISiteSettings = {
   'oauth2.token_from_key_client_id': 'openwebui-mcp',
   'oauth2.token_from_key_ttl_seconds': 600,
   'oauth2.token_from_key_rate_limit': 30,
+  // Blank client ID = the server's default (aionui).
+  'oauth2.native_client_enabled': false,
+  'oauth2.native_client_id': '',
   'openwebui.relay_enabled': false,
   'openwebui.jwt_issuer': 'open-webui',
   'openwebui.jwt_leeway_seconds': 60,
