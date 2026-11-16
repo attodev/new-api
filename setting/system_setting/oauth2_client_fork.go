@@ -40,10 +40,17 @@ type OAuth2Settings struct {
 	TokenFromKeyTTLSeconds int `json:"token_from_key_ttl_seconds"`
 	// TokenFromKeyRateLimit is the per-key issuance limit per minute.
 	TokenFromKeyRateLimit int `json:"token_from_key_rate_limit"`
+	// NativeClientEnabled turns on the secret-less native desktop client
+	// (PKCE S256, loopback redirect). It is independent of Enabled.
+	NativeClientEnabled bool `json:"native_client_enabled"` // fork: O13
+	// NativeClientId is the public client_id of the native client. It must
+	// differ from ClientId and TokenFromKeyClientId.
+	NativeClientId string `json:"native_client_id"` // fork: O13
 }
 
 const (
 	DefaultTokenFromKeyClientId = "openwebui-mcp"
+	DefaultNativeClientId       = "aionui"
 	DefaultTokenFromKeyTTL      = 600
 	MinTokenFromKeyTTL          = 60
 	MaxTokenFromKeyTTL          = 900
@@ -56,6 +63,7 @@ var defaultOAuth2Settings = OAuth2Settings{
 	TokenFromKeyClientId:   DefaultTokenFromKeyClientId,
 	TokenFromKeyTTLSeconds: DefaultTokenFromKeyTTL,
 	TokenFromKeyRateLimit:  DefaultTokenFromKeyRate,
+	NativeClientId:         DefaultNativeClientId,
 }
 
 func init() {
@@ -73,6 +81,15 @@ func (s *OAuth2Settings) EffectiveTokenFromKeyClientId() string {
 		return v
 	}
 	return DefaultTokenFromKeyClientId
+}
+
+// EffectiveNativeClientId is the native client's client_id: the configured
+// one, or the default when it is blank.
+func (s *OAuth2Settings) EffectiveNativeClientId() string {
+	if v := strings.TrimSpace(s.NativeClientId); v != "" {
+		return v
+	}
+	return DefaultNativeClientId
 }
 
 // SameOAuth2ClientId reports whether two client_ids are the same once

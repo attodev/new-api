@@ -6240,6 +6240,7 @@
     "Task usage prices are USD per declared unit. Token fields use dollars per 1M tokens; the editor writes / 1000000 into the expression. Other units are not divided by one million.": "작업 사용량 가격은 선언된 단위당 USD입니다. 토큰 필드는 1M 토큰당 달러를 사용하며, 편집기가 표현식에 / 1000000을 씁니다. 다른 단위는 100만으로 나누지 않습니다.",
     "Tasks currently pending or running.": "현재 대기 중이거나 실행 중인 작업입니다.",
     "Team Collaboration": "팀 협업",
+    "The native client ID must differ from the Open WebUI and API key token client IDs": "네이티브 클라이언트 ID는 Open WebUI 및 API 키 토큰용 클라이언트 ID와 달라야 합니다",
     "The ratio config API is not enabled": "비율 구성 API가 활성화되지 않았습니다",
     "Technical Support": "기술 지원",
     "Telegram": "Telegram",

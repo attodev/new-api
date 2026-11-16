@@ -6240,6 +6240,7 @@
     "Task usage prices are USD per declared unit. Token fields use dollars per 1M tokens; the editor writes / 1000000 into the expression. Other units are not divided by one million.": "Task usage prices are USD per declared unit. Token fields use dollars per 1M tokens; the editor writes / 1000000 into the expression. Other units are not divided by one million.",
     "Tasks currently pending or running.": "Tasks currently pending or running.",
     "Team Collaboration": "Team Collaboration",
+    "The native client ID must differ from the Open WebUI and API key token client IDs": "The native client ID must differ from the Open WebUI and API key token client IDs",
     "The ratio config API is not enabled": "The ratio config API is not enabled",
     "Technical Support": "Technical Support",
     "Telegram": "Telegram",

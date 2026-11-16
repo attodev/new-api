@@ -112,10 +112,31 @@ func validateOpenWebUIOption(c *gin.Context, option *OptionUpdateRequest) bool {
 			common.ApiErrorT(c, "The API key token client ID must not be empty and must differ from the Open WebUI client ID")
 			return false
 		}
+		if v := option.Value.(string); v != "" && system_setting.SameOAuth2ClientId(v, system_setting.GetOAuth2Settings().EffectiveNativeClientId()) {
+			common.ApiErrorT(c, "The native client ID must differ from the Open WebUI and API key token client IDs")
+			return false
+		}
 	case "oauth2.token_from_key_client_id":
 		option.Value = strings.TrimSpace(option.Value.(string))
 		if v := option.Value.(string); v == "" || system_setting.SameOAuth2ClientId(v, system_setting.GetOAuth2Settings().ClientId) {
 			common.ApiErrorT(c, "The API key token client ID must not be empty and must differ from the Open WebUI client ID")
+			return false
+		}
+		if system_setting.SameOAuth2ClientId(option.Value.(string), system_setting.GetOAuth2Settings().EffectiveNativeClientId()) {
+			common.ApiErrorT(c, "The native client ID must differ from the Open WebUI and API key token client IDs")
+			return false
+		}
+	case "oauth2.native_client_id":
+		option.Value = strings.TrimSpace(option.Value.(string))
+		// A blank value falls back to the default id, which must not collide either.
+		candidate := option.Value.(string)
+		if candidate == "" {
+			candidate = system_setting.DefaultNativeClientId
+		}
+		s := system_setting.GetOAuth2Settings()
+		if (s.ClientId != "" && system_setting.SameOAuth2ClientId(candidate, s.ClientId)) ||
+			system_setting.SameOAuth2ClientId(candidate, s.EffectiveTokenFromKeyClientId()) {
+			common.ApiErrorT(c, "The native client ID must differ from the Open WebUI and API key token client IDs")
 			return false
 		}
 	case "oauth2.token_from_key_ttl_seconds":

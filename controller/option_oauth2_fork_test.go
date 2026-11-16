@@ -194,3 +194,21 @@ func TestUpdateOption_OAuth2_ClientIdPairIgnoresCase(t *testing.T) {
 	require.Contains(t, putOAuth2Option(t, "oauth2.token_from_key_client_id", "mcp"), `"success":true`)
 	require.Contains(t, putOAuth2Option(t, "oauth2.client_id", " MCP "), `"success":false`)
 }
+
+func TestUpdateOption_NativeClientIdMustDiffer(t *testing.T) {
+	setupOAuth2OptionTest(t)
+
+	require.Contains(t, putOAuth2Option(t, "oauth2.client_id", "openwebui"), `"success":true`)
+	require.Contains(t, putOAuth2Option(t, "oauth2.native_client_id", "openwebui"), `"success":false`)
+	require.Contains(t, putOAuth2Option(t, "oauth2.native_client_id", " OpenWebUI "), `"success":false`, "case and spaces ignored")
+	tokenId := system_setting.GetOAuth2Settings().EffectiveTokenFromKeyClientId()
+	require.Contains(t, putOAuth2Option(t, "oauth2.native_client_id", tokenId), `"success":false`)
+
+	require.Contains(t, putOAuth2Option(t, "oauth2.native_client_id", "desk"), `"success":true`)
+	require.Equal(t, "desk", system_setting.GetOAuth2Settings().NativeClientId)
+
+	// Reverse direction: the other ids may not take the native id.
+	require.Contains(t, putOAuth2Option(t, "oauth2.client_id", "desk"), `"success":false`)
+	require.Contains(t, putOAuth2Option(t, "oauth2.token_from_key_client_id", "desk"), `"success":false`)
+	require.Equal(t, "openwebui", system_setting.GetOAuth2Settings().ClientId)
+}
