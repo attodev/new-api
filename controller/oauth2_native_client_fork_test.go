@@ -132,3 +132,13 @@ func TestOAuth2AuthorizeNative_Disabled(t *testing.T) {
 	_, has := res["data"]
 	require.False(t, has, res)
 }
+
+func TestOAuth2AuthorizeNative_DeviceNameSanitized(t *testing.T) {
+	env := setupNativeAuthorizeTest(t)
+	login := env.login(t, 7)
+	p := nativeAuthorizeParams(pkceChallenge("v"))
+	p["device_name"] = "evil\u202Ename\nline"
+	_, res := env.authorize(t, login.access, p)
+	data := res["data"].(map[string]any)
+	require.Equal(t, "evilnameline", data["device_name"])
+}

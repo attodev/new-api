@@ -224,6 +224,10 @@ func formDecodeOrRaw(v string) string {
 // OAuth2Token exchanges an authorization code for an access token and id_token.
 // Called server-to-server by Open WebUI.
 func OAuth2Token(c *gin.Context) {
+	if oidc.IsNativeClientId(c.PostForm("client_id")) { // fork: O13 native client
+		oauth2TokenNative(c)
+		return
+	}
 	settings := system_setting.GetOAuth2Settings()
 	if !oauth2ProviderConfigured(settings) {
 		oauth2NotEnabled(c)
@@ -286,6 +290,9 @@ func userinfoUnauthorized(c *gin.Context) {
 
 // OAuth2UserInfo resolves an access token to the user's claims.
 func OAuth2UserInfo(c *gin.Context) {
+	if oauth2UserInfoNativeHandled(c) { // fork: O13 native client
+		return
+	}
 	if !oauth2ProviderConfigured(system_setting.GetOAuth2Settings()) {
 		oauth2NotEnabled(c)
 		return

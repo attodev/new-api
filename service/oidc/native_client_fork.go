@@ -53,22 +53,40 @@ func ValidNativeRedirectURI(raw string) bool {
 		!strings.Contains(raw, "#")
 }
 
-// NativeTokenName is the API key name for a native login: "aionui-<device>",
-// or "aionui" without a usable device name, at most 50 characters.
-func NativeTokenName(deviceName string) string {
+// NativeDeviceNameRunes is the longest device name that is stored or shown.
+const NativeDeviceNameRunes = 64
+
+// SanitizeDeviceName makes a client-supplied device name safe to show on the
+// confirmation screen and to store: Unicode control (Cc) and format (Cf)
+// characters (newlines, bidi overrides, zero-width marks) are removed, the
+// result is trimmed, cut to 64 runes and trimmed again.
+func SanitizeDeviceName(raw string) string {
 	clean := strings.TrimSpace(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.Is(unicode.Cc, r) || unicode.Is(unicode.Cf, r) {
 			return -1
 		}
 		return r
-	}, deviceName))
+	}, raw))
+	if r := []rune(clean); len(r) > NativeDeviceNameRunes {
+		clean = strings.TrimSpace(string(r[:NativeDeviceNameRunes]))
+	}
+	return clean
+}
+
+// NativeTokenName is the API key name for a native login: "aionui-<device>",
+// or "aionui" without a usable device name, at most 50 characters.
+func NativeTokenName(deviceName string) string {
+	clean := SanitizeDeviceName(deviceName)
 	if clean == "" {
 		return nativeTokenPrefix
 	}
 	room := nativeTokenNameLimit - len(nativeTokenPrefix) - 1
 	runes := []rune(clean)
 	if len(runes) > room {
-		runes = runes[:room]
+		clean = strings.TrimSpace(string(runes[:room]))
+		if clean == "" {
+			return nativeTokenPrefix
+		}
 	}
-	return nativeTokenPrefix + "-" + string(runes)
+	return nativeTokenPrefix + "-" + clean
 }
