@@ -5,6 +5,7 @@ package oidc
 import (
 	"testing"
 
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/stretchr/testify/require"
 )
 
@@ -27,4 +28,21 @@ func TestDiscoveryDocument(t *testing.T) {
 	require.Equal(t, []string{"authorization_code"}, d["grant_types_supported"])
 	require.Equal(t, []string{"openid", "email", "profile"}, d["scopes_supported"])
 	require.Equal(t, []string{"sub", "email", "email_verified", "name", "preferred_username", "roles", "groups"}, d["claims_supported"])
+}
+
+func TestDiscovery_NativeClientAddsNone(t *testing.T) {
+	withIssuer(t, "https://newapi.example.com/")
+	s := system_setting.GetOAuth2Settings()
+	original := *s
+	t.Cleanup(func() { *s = original })
+
+	s.NativeClientEnabled = true
+	require.Equal(t,
+		[]string{"client_secret_basic", "client_secret_post", "none"},
+		DiscoveryDocument()["token_endpoint_auth_methods_supported"])
+
+	s.NativeClientEnabled = false
+	require.Equal(t,
+		[]string{"client_secret_basic", "client_secret_post"},
+		DiscoveryDocument()["token_endpoint_auth_methods_supported"])
 }

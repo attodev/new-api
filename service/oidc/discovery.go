@@ -5,6 +5,11 @@ package oidc
 // DiscoveryDocument renders /.well-known/openid-configuration.
 func DiscoveryDocument() map[string]any {
 	iss := Issuer()
+	tokenAuthMethods := []string{"client_secret_basic", "client_secret_post"}
+	if NativeClientEnabled() {
+		// The native desktop client is a public client and authenticates with PKCE only.
+		tokenAuthMethods = append(tokenAuthMethods, "none")
+	}
 	return map[string]any{
 		"issuer":                 iss,
 		"authorization_endpoint": iss + "/oauth2/authorize",
@@ -18,7 +23,7 @@ func DiscoveryDocument() map[string]any {
 		"subject_types_supported":                       []string{"public"},
 		"id_token_signing_alg_values_supported":         []string{"RS256"},
 		"code_challenge_methods_supported":              []string{"S256"},
-		"token_endpoint_auth_methods_supported":         []string{"client_secret_basic", "client_secret_post"},
+		"token_endpoint_auth_methods_supported":         tokenAuthMethods,
 		"grant_types_supported":                         []string{"authorization_code"},
 		"scopes_supported":                              []string{"openid", "email", "profile"},
 		"claims_supported":                              []string{"sub", "email", "email_verified", "name", "preferred_username", "roles", "groups"},
