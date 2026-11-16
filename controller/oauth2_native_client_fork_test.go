@@ -142,3 +142,21 @@ func TestOAuth2AuthorizeNative_DeviceNameSanitized(t *testing.T) {
 	data := res["data"].(map[string]any)
 	require.Equal(t, "evilnameline", data["device_name"])
 }
+
+func TestOAuth2AuthorizeNative_ChallengeShape(t *testing.T) {
+	env := setupNativeAuthorizeTest(t)
+	login := env.login(t, 7)
+	for name, challenge := range map[string]string{
+		"too short":     strings.Repeat("a", 42),
+		"too long":      strings.Repeat("a", 129),
+		"bad character": strings.Repeat("a", 42) + "+",
+		"padding":       strings.Repeat("a", 42) + "=",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, res := env.authorize(t, login.access, nativeAuthorizeParams(challenge))
+			require.Equal(t, "invalid_request", res["error"], res)
+		})
+	}
+	_, res := env.authorize(t, login.access, nativeAuthorizeParams(pkceChallenge("v")))
+	require.Equal(t, true, res["success"], res)
+}

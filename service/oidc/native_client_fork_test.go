@@ -81,10 +81,10 @@ func TestNativeClientEnabled(t *testing.T) {
 func TestSanitizeDeviceName(t *testing.T) {
 	require.Equal(t, "My Laptop", SanitizeDeviceName("  My Laptop \n"))
 	// bidi override (Cf) and newline (Cc) must not survive
-	require.Equal(t, "evilname", SanitizeDeviceName("evil‮name"))
+	require.Equal(t, "evilname", SanitizeDeviceName("evil\u202Ename"))
 	require.Equal(t, "ab", SanitizeDeviceName("a\nb"))
-	require.Equal(t, "ab", SanitizeDeviceName("a​b"))
-	require.Equal(t, "", SanitizeDeviceName("‮ \n"))
+	require.Equal(t, "ab", SanitizeDeviceName("a\u200Bb"))
+	require.Equal(t, "", SanitizeDeviceName("\u202E \n"))
 	require.Equal(t, strings.Repeat("가", 64), SanitizeDeviceName(strings.Repeat("가", 80)))
 	// truncation right after an internal space leaves no trailing space
 	got := SanitizeDeviceName(strings.Repeat("a", 63) + " b")
@@ -95,5 +95,26 @@ func TestNativeTokenName_NoTrailingSpaceAfterTruncation(t *testing.T) {
 	// room is 50-len("aionui")-1 = 43 runes; cut falls right after a space
 	name := NativeTokenName(strings.Repeat("a", 42) + " b")
 	require.Equal(t, "aionui-"+strings.Repeat("a", 42), name)
-	require.Equal(t, "aionui-ab", NativeTokenName("a‮b"))
+	require.Equal(t, "aionui-ab", NativeTokenName("a\u202Eb"))
+}
+
+func TestNativeClientIdCollision(t *testing.T) {
+	s := system_setting.GetOAuth2Settings()
+	original := *s
+	t.Cleanup(func() { *s = original })
+
+	s.NativeClientEnabled = true
+	s.NativeClientId = ""
+	s.ClientId = "other"
+	require.True(t, IsNativeClientId("aionui"))
+	require.True(t, NativeClientEnabled())
+
+	s.ClientId = " AIONUI "
+	require.False(t, IsNativeClientId("aionui"))
+	require.False(t, NativeClientEnabled())
+
+	s.ClientId = "other"
+	s.TokenFromKeyClientId = "Aionui"
+	require.False(t, IsNativeClientId("aionui"))
+	require.False(t, NativeClientEnabled())
 }

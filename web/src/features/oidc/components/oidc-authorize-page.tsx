@@ -206,6 +206,11 @@ export function OidcAuthorizePage() {
             <p className='text-muted-foreground text-sm'>
               {t('Account: {{username}}', { username: phase.username })}
             </p>
+            <p className='text-sm'>
+              {t(
+                'Only allow this if you just started signing in from the AionUi app on this computer. It grants full API access to your account.'
+              )}
+            </p>
             <div className='flex flex-wrap justify-center gap-2'>
               <Button onClick={() => void allow()} disabled={submitting}>
                 {submitting && <Loader2 className='size-4 animate-spin' />}

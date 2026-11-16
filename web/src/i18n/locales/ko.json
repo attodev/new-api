@@ -3,6 +3,7 @@
     "360": "360",
     "1000": "1000",
     "10000": "10000",
+    "Only allow this if you just started signing in from the AionUi app on this computer. It grants full API access to your account.": "이 컴퓨터의 AionUi 앱에서 방금 로그인을 시작한 경우에만 허용하세요. 허용하면 내 계정의 API를 모두 사용할 수 있게 됩니다.",
     "_copy": "_copy",
     "，": ", ",
     ", and": ", 그리고",

@@ -106,6 +106,16 @@ func (s *OAuth2Settings) TokenFromKeyClientIdCollides() bool {
 	return s.ClientId != "" && SameOAuth2ClientId(s.EffectiveTokenFromKeyClientId(), s.ClientId)
 }
 
+// NativeClientIdCollides reports whether the effective native client_id equals
+// the Open WebUI client_id or the effective token-from-key client_id. Option
+// validation refuses such saves, but values loaded from the database at
+// startup bypass it; the existing clients must win in that case.
+func (s *OAuth2Settings) NativeClientIdCollides() bool {
+	id := s.EffectiveNativeClientId()
+	return (s.ClientId != "" && SameOAuth2ClientId(id, s.ClientId)) ||
+		SameOAuth2ClientId(id, s.EffectiveTokenFromKeyClientId())
+}
+
 // EffectiveTokenFromKeyTTL is the configured lifetime in seconds, or the
 // default when it is outside [MinTokenFromKeyTTL, MaxTokenFromKeyTTL].
 func (s *OAuth2Settings) EffectiveTokenFromKeyTTL() int {

@@ -48,7 +48,7 @@ func oauth2AuthorizeNative(c *gin.Context, req *oauth2AuthorizeRequest) {
 		redirectReject("invalid_scope")
 		return
 	}
-	if req.CodeChallenge == "" || req.CodeChallengeMethod != "S256" {
+	if req.CodeChallengeMethod != "S256" || !validPKCEChallenge(req.CodeChallenge) {
 		redirectReject("invalid_request")
 		return
 	}
@@ -96,6 +96,21 @@ func oauth2AuthorizeNative(c *gin.Context, req *oauth2AuthorizeRequest) {
 	common.ApiSuccess(c, gin.H{"redirect_url": appendQuery(req.RedirectURI, q)})
 }
 
+// validPKCEChallenge accepts 43-128 base64url characters (RFC 7636 §4.2; an
+// S256 challenge is exactly 43).
+func validPKCEChallenge(v string) bool {
+	if len(v) < 43 || len(v) > 128 {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		b := v[i]
+		if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '-' || b == '_') {
+			return false
+		}
+	}
+	return true
+}
+
 func nativeErrorQuery(code, state string) url.Values {
 	q := url.Values{"error": {code}}
 	if state != "" {
@@ -131,6 +146,11 @@ func oauth2TokenNative(c *gin.Context) {
 		return
 	}
 	user, err := model.GetUserById(ac.UserId, false)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		logger.LogError(c, "oidc: native token user lookup: "+err.Error())
+		tokenError(c, http.StatusInternalServerError, "server_error", "temporary failure")
+		return
+	}
 	if err != nil || user.Status != common.UserStatusEnabled {
 		tokenError(c, http.StatusBadRequest, "invalid_grant", "user is not available")
 		return

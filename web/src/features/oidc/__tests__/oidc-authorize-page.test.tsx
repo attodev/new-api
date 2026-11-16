@@ -295,6 +295,11 @@ it('shows the confirmation screen for a native client', async () => {
 
   expect(await screen.findByText(/Account: alice/)).toBeInTheDocument()
   expect(screen.getByText(/my-laptop/)).toBeInTheDocument()
+  expect(
+    screen.getByText(
+      'Only allow this if you just started signing in from the AionUi app on this computer. It grants full API access to your account.'
+    )
+  ).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Allow' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
   expect(replaceLocation).not.toHaveBeenCalled()

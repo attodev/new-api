@@ -206,5 +206,59 @@ func TestOAuth2UserInfoNative_DisabledClient(t *testing.T) {
 	_, res := nativeLogin(t, env, 7, "d")
 	system_setting.GetOAuth2Settings().NativeClientEnabled = false
 	status, _, _ := env.userinfo(t, res["access_token"].(string))
-	require.NotEqual(t, http.StatusOK, status)
+	require.Equal(t, http.StatusUnauthorized, status)
+}
+
+// A client id already stored in the database (option validation bypassed)
+// must not turn the Open WebUI client into the native one.
+func TestOpenWebUIUnchangedWhenNativeIdCollides(t *testing.T) {
+	cases := map[string]func(s *system_setting.OAuth2Settings){
+		"open webui client id": func(s *system_setting.OAuth2Settings) { s.NativeClientId = " OpenWebUI " },
+		"token-from-key id": func(s *system_setting.OAuth2Settings) {
+			s.TokenFromKeyClientId = "aionui"
+		},
+	}
+	for name, collide := range cases {
+		t.Run(name, func(t *testing.T) {
+			env := setupNativeTokenTest(t)
+			s := system_setting.GetOAuth2Settings()
+			s.Enabled = true
+			s.NativeClientEnabled = true
+			collide(s)
+
+			login := env.login(t, 7)
+			_, res := env.authorize(t, login.access, baseAuthorizeParams(pkceChallenge("v")))
+			code := redirectURL(t, res).Query().Get("code")
+			require.NotEmpty(t, code, res)
+			form := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {oidcTestRedirect}, "code_verifier": {"v"}}
+			status, tok, _ := env.token(t, form, true)
+			require.Equal(t, http.StatusOK, status, tok)
+			require.NotEmpty(t, tok["id_token"])
+			_, has := tok["api_key"]
+			require.False(t, has)
+			status, info, _ := env.userinfo(t, tok["access_token"].(string))
+			require.Equal(t, http.StatusOK, status, info)
+			require.Equal(t, "alice", info["preferred_username"])
+		})
+	}
+}
+
+func TestOAuth2AuthorizeNative_NotNativeWhenColliding(t *testing.T) {
+	env := setupNativeTokenTest(t)
+	s := system_setting.GetOAuth2Settings()
+	s.ClientId = system_setting.DefaultNativeClientId // Open WebUI owns "aionui"
+	login := env.login(t, 7)
+	_, res := env.authorize(t, login.access, nativeAuthorizeParams(pkceChallenge("v")))
+	data, _ := res["data"].(map[string]any)
+	_, native := data["needs_confirmation"]
+	require.False(t, native, res)
+}
+
+func TestOAuth2TokenNative_UserLookupDBError(t *testing.T) {
+	env := setupNativeTokenTest(t)
+	code := nativeCode(t, env, 7, "v", "d")
+	require.NoError(t, model.DB.Migrator().DropTable(&model.User{}))
+	status, res, _ := env.token(t, nativeForm(code, "v"), false)
+	require.Equal(t, http.StatusInternalServerError, status, res)
+	require.Equal(t, "server_error", res["error"])
 }
