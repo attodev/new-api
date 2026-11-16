@@ -40,6 +40,7 @@ type AuthCode struct {
 	CodeChallenge       string `json:"code_challenge,omitempty"`
 	CodeChallengeMethod string `json:"code_challenge_method,omitempty"`
 	AuthTime            int64  `json:"auth_time"`
+	DeviceName          string `json:"device_name,omitempty"` // fork: O13 native client
 }
 
 // AccessToken is the opaque userinfo-only bearer token's backing record.

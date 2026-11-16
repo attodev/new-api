@@ -80,6 +80,8 @@ type oauth2AuthorizeRequest struct {
 	Nonce               string `json:"nonce"`
 	CodeChallenge       string `json:"code_challenge"`
 	CodeChallengeMethod string `json:"code_challenge_method"`
+	DeviceName          string `json:"device_name"` // fork: O13 native client
+	Confirmed           bool   `json:"confirmed"`   // fork: O13 native client
 }
 
 func appendQuery(base string, values url.Values) string {
@@ -114,6 +116,10 @@ func OAuth2Authorize(c *gin.Context) {
 	var req oauth2AuthorizeRequest
 	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
 		oidcPageError(c, "invalid_request", oidcInvalidRequestMessage)
+		return
+	}
+	if oidc.IsNativeClientId(req.ClientId) { // fork: O13 native client
+		oauth2AuthorizeNative(c, &req)
 		return
 	}
 	settings := system_setting.GetOAuth2Settings()
