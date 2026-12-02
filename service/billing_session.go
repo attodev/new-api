@@ -76,8 +76,10 @@ func (s *BillingSession) Settle(actualQuota int) error {
 				s.relayInfo.UserId, s.relayInfo.TokenId, delta, tokenErr.Error()))
 		}
 	}
-	// 3) 更新 relayInfo 上的订阅 PostDelta（用于日志）
-	if s.funding.Source() == BillingSourceSubscription || isOrganizationSubscriptionSource(s.funding.Source()) { // fork: O3
+	// 3) 更新 relayInfo 上的订阅 PostDelta（用于日志），按实际生效的差额计
+	if sub, ok := s.funding.(*SubscriptionFunding); ok {
+		s.relayInfo.SubscriptionPostDelta += sub.settledDelta
+	} else if isOrganizationSubscriptionSource(s.funding.Source()) { // fork: O3
 		s.relayInfo.SubscriptionPostDelta += int64(delta)
 	}
 	s.settled = true
