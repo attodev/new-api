@@ -388,7 +388,6 @@ const STRINGS = {
 // AI cost calculator (cart-style): add model/token estimates to a list and
 // see the running total. Model prices come from /api/pricing.
 let _calcPricing = Object.create(null); // model_name → { input, output }  ($ / 1M)
-let _calcGroupRatio = 1;
 let _calcItems = [];
 let _calcSeq = 0;
 let _calcLastAddedId = null; // 렌더 1회에만 소비되는 "새로 추가됨" 표시
@@ -423,9 +422,10 @@ async function loadCalcModels() {
   try {
     const res = await fetch("/api/pricing");
     const json = await res.json();
-    _calcGroupRatio = 2;
+    // 단일 단가로 표현할 수 없는 모델(요청·시간 조건 표현식, 요청당 과금)은 견적을 낼 수 없어 제외한다.
     const models = json.data
       .map((model) => ({ ...model, model_name: String(model.model_name ?? "") }))
+      .filter((model) => landingModelUnitPrice(model) !== null)
       .sort((a, b) => {
         const pa = _calcProvider(a.model_name), pb = _calcProvider(b.model_name);
         if (pa !== pb) return pa.localeCompare(pb);
@@ -436,10 +436,7 @@ async function loadCalcModels() {
     models.forEach((m) => {
       // 전체 가격표의 discount_percent는 적용하지 않고 원래(정가) 금액으로 계산.
       // 로그인 사용자의 할인율은 addCalcItem에서 별도로 반영한다.
-      _calcPricing[m.model_name] = {
-        input: m.model_ratio * _calcGroupRatio,
-        output: m.model_ratio * m.completion_ratio * _calcGroupRatio,
-      };
+      _calcPricing[m.model_name] = landingModelUnitPrice(m);
     });
     let lastProvider = "";
     const nodes = [];
