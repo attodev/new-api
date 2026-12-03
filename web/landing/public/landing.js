@@ -569,6 +569,27 @@ function addCalcItem() {
   _calcLastAddedId = _calcSeq; // 방금 추가된 항목에만 등장 애니메이션 적용
   renderCalcCart();
   _calcFlipShift(prevTops);
+  _calcTrackAddItem({ model, inputM, outputM, discountPct, listCost, cost });
+}
+
+// GA4로 계산기 견적 추가 이벤트를 보낸다. GOOGLE_ANALYTICS_ID가 없어 gtag가 로드되지 않았거나
+// 차단된 환경에서는 아무것도 하지 않는다. 금액은 USD, 토큰 수는 백만 토큰 단위.
+function _calcTrackAddItem(item) {
+  if (typeof window.gtag !== "function") return;
+  const round = (v) => Math.round(v * 10000) / 10000;
+  try {
+    window.gtag("event", "calc_add_item", {
+      calc_model: item.model,
+      calc_input_m: round(item.inputM),
+      calc_output_m: round(item.outputM),
+      calc_discount_pct: item.discountPct,
+      calc_list_usd: round(item.listCost),
+      calc_cost_usd: round(item.cost),
+      calc_cart_size: _calcItems.length,
+    });
+  } catch (e) {
+    // 분석 전송 실패가 계산기 동작을 막지 않도록 무시한다.
+  }
 }
 
 // FLIP: 삭제로 아래 항목들이 순간이동하듯 튀지 않도록, 이전 위치에서 새 위치로 부드럽게 슬라이드.
