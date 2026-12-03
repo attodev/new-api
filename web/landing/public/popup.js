@@ -12,8 +12,9 @@ const SHOW_MODEL_DISCOUNT = false;
 // 이런 모델의 model_ratio는 과금에 쓰이지 않고, 미설정 시 서버 기본값(37.5)이 내려온다.
 // 표준 컨텍스트 기준으로 보여주기 위해 len=0으로 실행하고, 토큰 하나만 1로 둔 결과에서
 // 전부 0일 때의 결과를 빼서 해당 토큰의 계수($/1M)를 얻는다.
-// 요청·시간에 따라 값이 바뀌는 함수(param, header, hour, u 등)나 요청당 고정가(fixed)가
-// 쓰이면 단일 단가로 표현할 수 없으므로 null을 돌려준다. 숫자를 지어내지 않기 위함이다.
+// 요청 조건 배수(조건 ? 배수 : 1)는 기본 요청 기준인 1배로 본다. 그 밖에 요청·시간에 따라
+// 값이 바뀌는 함수(param, header, hour, u 등)나 요청당 고정가(fixed)가 가격 자체를 정하면
+// 단일 단가로 표현할 수 없으므로 null을 돌려준다. 숫자를 지어내지 않기 위함이다.
 const BILLING_EXPR_VARS = ['p', 'c', 'len', 'cr', 'cc', 'cc1h', 'cc12h', 'img', 'img_cr', 'img_o', 'ai', 'ao'];
 const BILLING_EXPR_FUNCS = {
   max: (a, b) => Math.max(a, b),
@@ -121,10 +122,18 @@ function evalBillingExpr(node, vars) {
       const v = evalBillingExpr(node.arg, vars);
       return node.op === '-' ? -v : !v;
     }
-    case 'cond':
-      return evalBillingExpr(node.cond, vars)
-        ? evalBillingExpr(node.yes, vars)
-        : evalBillingExpr(node.no, vars);
+    case 'cond': {
+      let matched;
+      try {
+        matched = evalBillingExpr(node.cond, vars);
+      } catch (e) {
+        // 요청 조건 배수는 "(요청 조건 ? 배수 : 1)" 형태로 저장된다(예: fast-mode면 6배).
+        // 조건 없는 기본 요청에서는 1배이므로, 이 형태일 때만 1을 돌려 기본 가격을 표시한다.
+        if (isRequestRuleFactor(node)) return 1;
+        throw e;
+      }
+      return matched ? evalBillingExpr(node.yes, vars) : evalBillingExpr(node.no, vars);
+    }
     case 'call': {
       // tier(name, value)는 값을 그대로 돌려준다. 그 외 미지원 함수는 단가로 표현 불가.
       if (node.name === 'tier' && node.args.length === 2) return evalBillingExpr(node.args[1], vars);
@@ -155,9 +164,14 @@ function evalBillingExpr(node, vars) {
   throw new Error('unsupported expression');
 }
 
+function isRequestRuleFactor(node) {
+  return node.yes.kind === 'lit' && typeof node.yes.value === 'number'
+    && node.no.kind === 'lit' && node.no.value === 1;
+}
+
 function billingExprUnitPrice(expr) {
-  // "v1:" 같은 버전 접두사와 "|||" 뒤의 요청 조건 배수(기본 요청에는 1배)는 제외한다.
-  const body = String(expr).split('|||')[0].trim().replace(/^v\d+:/, '');
+  // "v1:" 같은 버전 접두사는 제외한다.
+  const body = String(expr).trim().replace(/^v\d+:/, '');
   const ast = parseBillingExpr(body);
   const run = (key) => {
     const vars = Object.fromEntries(BILLING_EXPR_VARS.map((name) => [name, 0]));
