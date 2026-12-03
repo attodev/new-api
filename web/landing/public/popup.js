@@ -7,6 +7,186 @@ const popupIsKo = document.documentElement.lang === 'ko';
 // true로 바꾸면 다시 할인가로 표시된다(문구도 함께 "프로모션 적용" 안내로 전환됨).
 const SHOW_MODEL_DISCOUNT = false;
 
+// ── 모델 단가($/1M) 계산: 가격표(popup.js)와 계산기(landing.js)가 함께 쓴다 ──
+// billing_mode가 tiered_expr인 모델은 실제 과금 기준인 billing_expr를 실행해 단가를 구한다.
+// 이런 모델의 model_ratio는 과금에 쓰이지 않고, 미설정 시 서버 기본값(37.5)이 내려온다.
+// 표준 컨텍스트 기준으로 보여주기 위해 len=0으로 실행하고, 토큰 하나만 1로 둔 결과에서
+// 전부 0일 때의 결과를 빼서 해당 토큰의 계수($/1M)를 얻는다.
+// 요청·시간에 따라 값이 바뀌는 함수(param, header, hour, u 등)나 요청당 고정가(fixed)가
+// 쓰이면 단일 단가로 표현할 수 없으므로 null을 돌려준다. 숫자를 지어내지 않기 위함이다.
+const BILLING_EXPR_VARS = ['p', 'c', 'len', 'cr', 'cc', 'cc1h', 'cc12h', 'img', 'img_cr', 'img_o', 'ai', 'ao'];
+const BILLING_EXPR_FUNCS = {
+  max: (a, b) => Math.max(a, b),
+  min: (a, b) => Math.min(a, b),
+  abs: (a) => Math.abs(a),
+  ceil: (a) => Math.ceil(a),
+  floor: (a) => Math.floor(a),
+};
+
+function tokenizeBillingExpr(src) {
+  const tokens = [];
+  const re = /\s*(?:(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|([A-Za-z_][A-Za-z0-9_]*)|("(?:[^"\\]|\\.)*")|(<=|>=|==|!=|&&|\|\||[<>+\-*/%()?:,!]))/y;
+  let pos = 0;
+  while (pos < src.length) {
+    if (/^\s*$/.test(src.slice(pos))) break;
+    re.lastIndex = pos;
+    const m = re.exec(src);
+    if (!m) throw new Error('unsupported token');
+    pos = re.lastIndex;
+    if (m[1] !== undefined) tokens.push({ type: 'num', value: Number(m[1]) });
+    else if (m[2] !== undefined) tokens.push({ type: 'id', value: m[2] });
+    else if (m[3] !== undefined) tokens.push({ type: 'str', value: JSON.parse(m[3]) });
+    else tokens.push({ type: 'op', value: m[4] });
+  }
+  return tokens;
+}
+
+// 우선순위: ?: < || < && < ==,!= < 비교 < +,- < *,/,% < 단항 < 호출·괄호
+function parseBillingExpr(src) {
+  const tokens = tokenizeBillingExpr(src);
+  let i = 0;
+  const peek = () => tokens[i];
+  const isOp = (v) => tokens[i] && tokens[i].type === 'op' && tokens[i].value === v;
+  const expect = (v) => {
+    if (!isOp(v)) throw new Error(`expected ${v}`);
+    i++;
+  };
+  const binary = (next, ops) => () => {
+    let left = next();
+    while (tokens[i] && tokens[i].type === 'op' && ops.includes(tokens[i].value)) {
+      const op = tokens[i++].value;
+      left = { kind: 'bin', op, left, right: next() };
+    }
+    return left;
+  };
+  const primary = () => {
+    const t = tokens[i++];
+    if (!t) throw new Error('unexpected end');
+    if (t.type === 'num' || t.type === 'str') return { kind: 'lit', value: t.value };
+    if (t.type === 'op' && t.value === '(') {
+      const inner = ternary();
+      expect(')');
+      return inner;
+    }
+    if (t.type === 'id') {
+      if (!isOp('(')) return { kind: 'var', name: t.value };
+      i++;
+      const args = [];
+      if (!isOp(')')) {
+        args.push(ternary());
+        while (isOp(',')) {
+          i++;
+          args.push(ternary());
+        }
+      }
+      expect(')');
+      return { kind: 'call', name: t.value, args };
+    }
+    throw new Error('unexpected token');
+  };
+  const unary = () => {
+    if (isOp('-') || isOp('!')) {
+      const op = tokens[i++].value;
+      return { kind: 'unary', op, arg: unary() };
+    }
+    return primary();
+  };
+  const mul = binary(unary, ['*', '/', '%']);
+  const add = binary(mul, ['+', '-']);
+  const cmp = binary(add, ['<', '<=', '>', '>=']);
+  const eq = binary(cmp, ['==', '!=']);
+  const and = binary(eq, ['&&']);
+  const or = binary(and, ['||']);
+  function ternary() {
+    const cond = or();
+    if (!isOp('?')) return cond;
+    i++;
+    const yes = ternary();
+    expect(':');
+    return { kind: 'cond', cond, yes, no: ternary() };
+  }
+  const ast = ternary();
+  if (peek()) throw new Error('trailing tokens');
+  return ast;
+}
+
+function evalBillingExpr(node, vars) {
+  switch (node.kind) {
+    case 'lit':
+      return node.value;
+    case 'var':
+      if (!(node.name in vars)) throw new Error(`unsupported variable ${node.name}`);
+      return vars[node.name];
+    case 'unary': {
+      const v = evalBillingExpr(node.arg, vars);
+      return node.op === '-' ? -v : !v;
+    }
+    case 'cond':
+      return evalBillingExpr(node.cond, vars)
+        ? evalBillingExpr(node.yes, vars)
+        : evalBillingExpr(node.no, vars);
+    case 'call': {
+      // tier(name, value)는 값을 그대로 돌려준다. 그 외 미지원 함수는 단가로 표현 불가.
+      if (node.name === 'tier' && node.args.length === 2) return evalBillingExpr(node.args[1], vars);
+      const fn = BILLING_EXPR_FUNCS[node.name];
+      if (!fn) throw new Error(`unsupported function ${node.name}`);
+      return fn(...node.args.map((a) => evalBillingExpr(a, vars)));
+    }
+    case 'bin': {
+      if (node.op === '&&') return evalBillingExpr(node.left, vars) && evalBillingExpr(node.right, vars);
+      if (node.op === '||') return evalBillingExpr(node.left, vars) || evalBillingExpr(node.right, vars);
+      const a = evalBillingExpr(node.left, vars);
+      const b = evalBillingExpr(node.right, vars);
+      switch (node.op) {
+        case '+': return a + b;
+        case '-': return a - b;
+        case '*': return a * b;
+        case '/': return a / b;
+        case '%': return a % b;
+        case '<': return a < b;
+        case '<=': return a <= b;
+        case '>': return a > b;
+        case '>=': return a >= b;
+        case '==': return a === b;
+        case '!=': return a !== b;
+      }
+    }
+  }
+  throw new Error('unsupported expression');
+}
+
+function billingExprUnitPrice(expr) {
+  // "v1:" 같은 버전 접두사와 "|||" 뒤의 요청 조건 배수(기본 요청에는 1배)는 제외한다.
+  const body = String(expr).split('|||')[0].trim().replace(/^v\d+:/, '');
+  const ast = parseBillingExpr(body);
+  const run = (key) => {
+    const vars = Object.fromEntries(BILLING_EXPR_VARS.map((name) => [name, 0]));
+    if (key) vars[key] = 1;
+    const value = evalBillingExpr(ast, vars);
+    if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('non-numeric result');
+    return value;
+  };
+  const base = run(null);
+  return { input: run('p') - base, output: run('c') - base };
+}
+
+// 반환값: { input, output } ($/1M, 그룹 배율·할인 적용 전) 또는 단일 단가로 표현할 수 없으면 null.
+function landingModelUnitPrice(model) {
+  if (model.billing_mode === 'tiered_expr' && model.billing_expr) {
+    try {
+      return billingExprUnitPrice(model.billing_expr);
+    } catch (e) {
+      return null;
+    }
+  }
+  if (model.quota_type !== 0) return null; // 요청당 과금 모델은 토큰 단가가 없다.
+  // 표현식이 없는 기존 배율 모델: ratio 1 = $2 / 1M (QuotaPerUnit 500,000 기준, 기존 계산 유지).
+  return {
+    input: model.model_ratio * 2,
+    output: model.model_ratio * model.completion_ratio * 2,
+  };
+}
+
 const POPUP_STRINGS = {
   popupTerms:      popupIsKo ? '이용약관'                    : 'Terms of Service',
   popupPrivacy:    popupIsKo ? '개인정보처리방침'              : 'Privacy Policy',
@@ -24,6 +204,7 @@ const POPUP_STRINGS = {
   tableModel:     popupIsKo ? '모델명'                        : 'Model',
   tableInput:     popupIsKo ? '입력 단가 ($/M)'               : 'Input ($/M)',
   tableOutput:    popupIsKo ? '출력 단가 ($/M)'               : 'Output ($/M)',
+  dynamicPrice:   popupIsKo ? '동적 가격'                     : 'Dynamic',
 };
 
 const POPUP_CONTENTS = {
@@ -237,7 +418,6 @@ async function renderPricingTable(body) {
   try {
     const res  = await fetch('/api/pricing');
     const json = await res.json();
-    const groupRatio = 2;
 
     function getProvider(name) {
       if (name.startsWith('claude'))  return 'Anthropic';
@@ -285,8 +465,10 @@ async function renderPricingTable(body) {
       // SHOW_MODEL_DISCOUNT=false면 정가로 노출(표시용, 실제 정산과 무관).
       // 나중에 할인을 다시 보여주려면 상단의 SHOW_MODEL_DISCOUNT만 true로 바꾸면 된다.
       const discount = SHOW_MODEL_DISCOUNT ? (m.discount_percent || 0) / 100 : 0;
-      const inputPrice  = (m.model_ratio * groupRatio * (1 - discount)).toFixed(4);
-      const outputPrice = (m.model_ratio * m.completion_ratio * groupRatio * (1 - discount)).toFixed(4);
+      const unitPrice = landingModelUnitPrice(m);
+      const formatUnit = (v) => (unitPrice ? `$${(v * (1 - discount)).toFixed(4)}` : POPUP_STRINGS.dynamicPrice);
+      const inputPrice  = formatUnit(unitPrice && unitPrice.input);
+      const outputPrice = formatUnit(unitPrice && unitPrice.output);
       const provider = getProvider(m.model_name);
 
       if (provider !== lastProvider) {
@@ -307,11 +489,11 @@ async function renderPricingTable(body) {
 
       const inputCell = document.createElement('td');
       inputCell.style.cssText = 'padding:10px 14px;color:#7dd3fc;font-size:13px;text-align:right;border-bottom:1px solid #1f2937;';
-      inputCell.textContent = `$${inputPrice}`;
+      inputCell.textContent = inputPrice;
 
       const outputCell = document.createElement('td');
       outputCell.style.cssText = 'padding:10px 14px;color:#7dd3fc;font-size:13px;text-align:right;border-bottom:1px solid #1f2937;';
-      outputCell.textContent = `$${outputPrice}`;
+      outputCell.textContent = outputPrice;
 
       row.append(modelCell, inputCell, outputCell);
       tableBody.appendChild(row);
