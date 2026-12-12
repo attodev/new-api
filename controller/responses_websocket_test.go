@@ -911,9 +911,13 @@ func TestClaudeResponsesFailureFixedPrice(t *testing.T) {
 			assert.Equal(t, 1, strings.Count(string(body), "event: error\n"))
 			assert.Equal(t, 1, strings.Count(string(body), "event: response.failed\n"))
 			assert.NotContains(t, string(body), "[DONE]")
+			assert.NotContains(t, string(body), "backend.test")
+			assert.Equal(t, 2, strings.Count(string(body), "Network connection failed or server not responding"))
 			if tc.output {
 				var log model.Log
 				require.NoError(t, model.LOG_DB.Where("token_id = ? AND type = ?", fixture.token.Id, model.LogTypeConsume).Take(&log).Error)
+				assert.NotContains(t, log.Other, "backend.test")
+				assert.Contains(t, log.Other, "Network connection failed or server not responding")
 			} else {
 				// Refund runs asynchronously and restores the token after the wallet.
 				require.EventuallyWithT(t, func(check *assert.CollectT) {
