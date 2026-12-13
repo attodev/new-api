@@ -29,6 +29,25 @@ func (transport failingHTTPTransport) RoundTrip(*http.Request) (*http.Response, 
 	return nil, transport.err
 }
 
+// pointSMTPAtClosedPort makes common.SendEmail fail with a raw dial error that
+// names the SMTP host, then restores the SMTP globals.
+func pointSMTPAtClosedPort(t *testing.T) {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	port := listener.Addr().(*net.TCPAddr).Port
+	require.NoError(t, listener.Close())
+
+	server, smtpPort, ssl := common.SMTPServer, common.SMTPPort, common.SMTPSSLEnabled
+	account, from, token := common.SMTPAccount, common.SMTPFrom, common.SMTPToken
+	t.Cleanup(func() {
+		common.SMTPServer, common.SMTPPort, common.SMTPSSLEnabled = server, smtpPort, ssl
+		common.SMTPAccount, common.SMTPFrom, common.SMTPToken = account, from, token
+	})
+	common.SMTPServer, common.SMTPPort, common.SMTPSSLEnabled = "127.0.0.1", port, false
+	common.SMTPAccount, common.SMTPFrom, common.SMTPToken = "mailer@example.com", "mailer@example.com", ""
+}
+
 func TestServiceOutagesHideConnectionDetails(t *testing.T) {
 	require.NoError(t, i18n.Init())
 	server := httptest.NewServer(nil)
@@ -67,9 +86,14 @@ func TestServiceOutagesHideConnectionDetails(t *testing.T) {
 	previousTransport := http.DefaultTransport
 	http.DefaultTransport = failingHTTPTransport{err: cacheErr}
 	t.Cleanup(func() { http.DefaultTransport = previousTransport })
-	oldTurnstile := common.TurnstileCheckEnabled
-	common.TurnstileCheckEnabled = true
-	t.Cleanup(func() { common.TurnstileCheckEnabled = oldTurnstile })
+	oldTurnstile, oldSecret := common.TurnstileCheckEnabled, common.TurnstileSecretKey
+	oldRegister, oldPasswordRegister, oldVerification := common.RegisterEnabled, common.PasswordRegisterEnabled, common.EmailVerificationEnabled
+	common.TurnstileCheckEnabled, common.TurnstileSecretKey = true, "test-secret"
+	common.RegisterEnabled, common.PasswordRegisterEnabled, common.EmailVerificationEnabled = true, true, true
+	t.Cleanup(func() {
+		common.TurnstileCheckEnabled, common.TurnstileSecretKey = oldTurnstile, oldSecret
+		common.RegisterEnabled, common.PasswordRegisterEnabled, common.EmailVerificationEnabled = oldRegister, oldPasswordRegister, oldVerification
+	})
 
 	for _, tc := range []struct {
 		name, path, body, want string
@@ -80,7 +104,7 @@ func TestServiceOutagesHideConnectionDetails(t *testing.T) {
 		{"message parameters", "/error", "", public, func(c *gin.Context) {
 			common.ApiErrorT(c, "Failed to fetch models: {{error}}", map[string]any{"error": cacheErr.Error()})
 		}},
-		{"SMTP", "/api/verification?email=reader@example.org", "", "Failed to send email", SendEmailVerification},
+		{"SMTP", "/api/verification?email=reader@example.org", "", `"success":true`, SendEmailVerification},
 		{"WeChat", "/api/oauth/wechat?code=private-test-code", "", public, WeChatAuth},
 		{"Turnstile", "/api/verification?turnstile=private-test-code", "", "Turnstile verification failed", middleware.TurnstileCheck()},
 		{"OIDC", "/api/custom-oauth-provider/discovery", fmt.Sprintf(`{"well_known_url":%q}`, server.URL+"/private-test-code"), "Unable to connect to OIDC server", FetchCustomOAuthDiscovery},
@@ -97,6 +121,10 @@ func TestServiceOutagesHideConnectionDetails(t *testing.T) {
 			c.Request = httptest.NewRequest(method, tc.path, strings.NewReader(tc.body))
 			c.Request.Header.Set("Content-Type", "application/json")
 			tc.handler(c)
+			if tc.name == "SMTP" {
+				require.NoError(t, WaitForAccountEmails(t.Context()))
+				assert.JSONEq(t, `{"success":true,"message":""}`, rec.Body.String())
+			}
 			body := rec.Body.String()
 			assert.Contains(t, body, tc.want)
 			assert.NotContains(t, body, host)
