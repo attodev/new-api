@@ -84,3 +84,8 @@ organization.quota_insufficient: "organization quota insufficient"
 organization.quota_insufficient_remaining: "organization quota insufficient, remaining: {{.Remaining}}"
 organization.pre_charge_insufficient: "organization pre-charge failed, remaining quota: {{.Remaining}}, required pre-charge quota: {{.Required}}"
 organization.wallet_reserve_insufficient: "organization wallet quota insufficient"
+
+# fork: O14 — image concurrency limit
+image.concurrency_limit_exceeded: "too many images are being generated right now, please retry shortly"
+image.count_exceeds_limit: "the request needs more image slots than the gateway allows at once ({{.Max}})"
+image.edit_body_too_large: "image edit request body exceeds {{.MaxMB}} MB"

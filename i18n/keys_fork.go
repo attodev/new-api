@@ -13,3 +13,10 @@ const (
 	MsgOrganizationPreChargeInsufficient      = "organization.pre_charge_insufficient"
 	MsgOrganizationWalletReserveInsufficient  = "organization.wallet_reserve_insufficient"
 )
+
+// fork: O14 — image concurrency limit; see service/image_concurrency_fork.go.
+const (
+	MsgImageConcurrencyLimitExceeded = "image.concurrency_limit_exceeded"
+	MsgImageCountExceedsLimit        = "image.count_exceeds_limit"
+	MsgImageEditBodyTooLarge         = "image.edit_body_too_large"
+)

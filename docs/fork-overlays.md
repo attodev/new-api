@@ -381,6 +381,16 @@ O12 메모(잔액 어긋남 감지 로그, upstream 훅 없음): `model/user_quo
 user quota cache drift: user=<id> cache=<캐시 잔액> db=<DB 잔액> diff=<캐시 − DB>
 ```
 
+## O14 이미지 동시 처리 제한 (OOM 방지)
+
+| overlay | upstream 파일 | 훅 | fork 전용 파일 |
+|---|---|---|---|
+| O14 이미지 슬롯 (입장) | router/task-plugin-protocol-router.go:40 | `taskPluginProtocolHandlers`의 `"openai_image.generate", "openai_image.edit"` 핸들러 목록에서 `TokenAuth()` 다음 줄 `middleware.ImageConcurrencyLimit(), // fork: O14` — 본문을 읽는 `PinTaskPluginEndpoint`·`Distribute`보다 앞이라 거절된 업로드는 메모리에 올라가지 않는다 | middleware/image_concurrency_fork.go, middleware/image_concurrency_fork_test.go, service/image_concurrency_fork.go |
+| O14 이미지 슬롯 (장수 반영) | relay/image_handler.go:53-55 | `ImageHelper`에서 `request.ImageCount(false)` 검사 직후 `if slotErr := service.ReserveImageSlots(c, imageCount); slotErr != nil { return slotErr }` (`// fork: O14`는 첫 줄, gofmt로 3줄; 재시도마다 다시 불려도 슬롯은 한 번만 늘어난다) | service/image_concurrency_fork.go |
+| O14 이미지 슬롯 (i18n) | i18n/locales/en.yaml:87-91 | 파일 끝 빈 줄 + `# fork: O14 — image concurrency limit` 주석 + `image.concurrency_limit_exceeded`, `image.count_exceeds_limit`, `image.edit_body_too_large` 키 3개 (`ko.yaml`에도 같은 키) | i18n/keys_fork.go |
+
+O14 메모: 파드(프로세스)별로 동시에 처리 중인 이미지를 슬롯으로 센다. Redis로 공유하지 않는다(메모리가 파드별이므로). `POST /v1/images/generations`는 이미지 한 장당 1슬롯(`n`), `POST /v1/images/edits`는 `IMAGE_EDIT_SLOT_EXTRA`(기본 3) + `n`슬롯이고, 합계가 `IMAGE_CONCURRENCY_LIMIT`(기본 20, 0이면 끔)를 넘게 되는 요청은 `429` + `Retry-After: 5` + 코드 `image_concurrency_limit_exceeded`로 거절한다. 두 단계로 잡는다: 미들웨어가 본문을 읽기 전에 한 장 몫(생성 1, 편집 4)을 잡고, `ImageHelper`가 파싱된 `n`만큼 늘린다. 혼자서도 한도를 넘는 요청(`n` 또는 편집의 `3 + n`이 한도 초과)은 재시도해도 안 되므로 `400` `image_count_exceeds_limit`. 편집 본문은 `IMAGE_EDIT_MAX_BODY_MB`(기본 20, 0이면 제한 없음)를 넘으면 `413` `image_edit_body_too_large`이고, `Content-Length`가 없는 본문은 `http.MaxBytesReader`가 읽는 중에 끊어 기존 본문 초과 처리로 간다. 슬롯은 응답을 다 쓴 뒤(미들웨어 `defer`) 반납한다. 범위 밖: task 플러그인이 맡는 이미지 모델은 `ImageHelper`를 거치지 않아 `n`과 무관하게 한 장 몫만 잡는다. Gemini 네이티브(`/v1beta`)·채팅 경유 이미지 모델과 legacy `/v1/edits`는 세지 않는다. 멈춘 업스트림 요청은 타임아웃(`RELAY_TIMEOUT` 0, `RELAY_RESPONSE_HEADER_TIMEOUT` 1800초)까지 슬롯을 쥔다. 사용자별 상한은 없다(한 사용자가 전부 차지할 수 있음).
+
 ## 삭제한 upstream 파일
 
 단계 E Task 1 (team 66d421d13과 같은 결정): 화면 언어는 영어와 한국어만 둔다.
