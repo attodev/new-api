@@ -2,9 +2,11 @@ package middleware
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -14,10 +16,14 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/model_setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+	"gorm.io/gorm/schema"
 )
 
 func TestChannelMatchesExpectedTaskPluginUsesGenericChannelSetting(t *testing.T) {
@@ -202,13 +208,105 @@ func TestTokenModelLimitAllowsExemptAtNameByFullName(t *testing.T) {
 	assert.False(t, TokenModelLimitAllows(baseOnly, "opaque@sha256:deadbeef"))
 }
 
+func TestDistributeModelAvailability(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	autoGroups := setting.AutoGroups2JsonString()
+	usableGroups := setting.UserUsableGroups2JSONString()
+	groupRatios := ratio_setting.GroupRatio2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, setting.UpdateAutoGroupsByJsonString(autoGroups))
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(usableGroups))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(groupRatios))
+	})
+	require.NoError(t, setting.UpdateAutoGroupsByJsonString(`["default","vip"]`))
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","vip":"VIP"}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"vip":1}`))
+
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			db := setupChannelRoutingTestDB(t, dialect)
+			for _, channel := range []*model.Channel{
+				{Group: "default", Models: "online", Status: common.ChannelStatusEnabled},
+				{Group: "default", Models: "auto-paused", Status: common.ChannelStatusAutoDisabled},
+				{Group: "vip", Models: "deepseek-flash", Status: common.ChannelStatusManuallyDisabled},
+				{Group: "private", Models: "private-only", Status: common.ChannelStatusEnabled},
+			} {
+				channel.Type = constant.ChannelTypeOpenAI
+				channel.Key = "routing-test"
+				require.NoError(t, db.Create(channel).Error)
+				require.NoError(t, channel.AddAbilities(db))
+			}
+			for _, cache := range []bool{false, true} {
+				common.MemoryCacheEnabled = cache
+				model.InitChannelCache()
+				for _, tc := range []struct {
+					name, group, model, path string
+					tokenGroups              []string
+					status                   int
+					lookupFailure            bool
+				}{
+					{name: "unknown", group: "default", model: "unknown", status: http.StatusNotFound},
+					{name: "other group only", path: "/v1/messages", group: "default", model: "private-only", status: http.StatusNotFound},
+					{name: "manually disabled", path: "/v1/messages", group: "vip", model: "deepseek-flash", status: http.StatusServiceUnavailable},
+					{name: "automatically disabled", group: "default", model: "auto-paused", status: http.StatusServiceUnavailable},
+					{name: "normalized model in later auto group", group: "auto", model: "deepseek-flash@effort:max", status: http.StatusServiceUnavailable},
+					{name: "restricted auto groups", group: "auto", tokenGroups: []string{"default"}, model: "deepseek-flash", status: http.StatusNotFound},
+					{name: "enabled", group: "auto", model: "online", status: http.StatusNoContent},
+					{name: "lookup error", group: "auto", model: "unknown", status: http.StatusServiceUnavailable, lookupFailure: true},
+					{name: "healthy group after lookup error", group: "auto", tokenGroups: []string{"vip", "default"}, model: "online", status: http.StatusNoContent, lookupFailure: true},
+				} {
+					t.Run(fmt.Sprintf("cache=%t/%s", cache, tc.name), func(t *testing.T) {
+						if tc.lookupFailure {
+							failNext := true
+							queries := db.Callback().Query()
+							abilityTable := db.NamingStrategy.TableName("Ability")
+							const callback = "test:fail_first_route_lookup"
+							require.NoError(t, queries.Before("gorm:query").Register(callback, func(tx *gorm.DB) {
+								if failNext && tx.Statement.Table == abilityTable {
+									failNext = false
+									tx.AddError(errors.New("channel lookup failed"))
+								}
+							}))
+							t.Cleanup(func() {
+								require.NoError(t, queries.Remove(callback))
+								assert.Equal(t, cache && tc.status == http.StatusNoContent, failNext)
+							})
+						}
+						path := common.GetStringIfEmpty(tc.path, "/v1/chat/completions")
+						router := gin.New()
+						router.POST(path, func(c *gin.Context) {
+							common.SetContextKey(c, constant.ContextKeyUsingGroup, tc.group)
+							common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
+							if tc.tokenGroups != nil {
+								common.SetContextKey(c, constant.ContextKeyTokenAutoGroups, tc.tokenGroups)
+							}
+						}, Distribute(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+						req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(fmt.Sprintf(`{"model":%q}`, tc.model)))
+						req.Header.Set("Content-Type", "application/json")
+						req.Header.Set("Accept-Language", "en")
+						w := httptest.NewRecorder()
+						router.ServeHTTP(w, req)
+						require.Equal(t, tc.status, w.Code, w.Body.String())
+						if tc.status == http.StatusNotFound {
+							assert.Contains(t, w.Body.String(), `"code":"model_not_found"`)
+							assert.Contains(t, w.Body.String(), "Model "+tc.model+" is not configured for any group available to this request")
+						}
+					})
+				}
+			}
+		})
+	}
+}
+
 func TestDistributeHidesTaskPluginDetailsButLogsDiagnostics(t *testing.T) {
 	require.NoError(t, i18n.Init())
-	previousCacheEnabled := common.MemoryCacheEnabled
-	common.MemoryCacheEnabled = true
-	t.Cleanup(func() { common.MemoryCacheEnabled = previousCacheEnabled })
-
 	const group = "private-plugin-error-test-group"
+	db := setupChannelRoutingTestDB(t, "sqlite")
+	channel := &model.Channel{Type: constant.ChannelTypeKling, Group: group, Models: "task-model", Status: common.ChannelStatusManuallyDisabled}
+	require.NoError(t, db.Create(channel).Error)
+	require.NoError(t, channel.AddAbilities(db))
+	common.MemoryCacheEnabled = true
+	model.InitChannelCache()
 	for _, locale := range []struct{ language, message string }{
 		{"en", "No available channel for model task-model under group " + group + ": the model is claimed by a task plugin, which has no enabled channel serving it (distributor)"},
 		{"ko", "그룹 " + group + "에서 모델 task-model에 사용할 수 있는 채널이 없습니다. 이 모델은 작업 플러그인이 처리하지만 이 모델을 제공하는 활성화된 채널이 없습니다(distributor)"},                                                      // fork: O9
@@ -283,7 +381,7 @@ func TestNoAvailableChannelMessageWithoutPlugin(t *testing.T) {
 	plain, _ := gin.CreateTestContext(nil)
 	plain.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	plain.Request.Header.Set("Accept-Language", "en")
-	generic := noAvailableChannelMessage(plain, "default", "gpt-4o")
+	generic := noAvailableChannelMessage(plain, "default", "gpt-4o", i18n.MsgDistributorNoAvailableChannel)
 	assert.NotContains(t, generic, "task plugin")
 	assert.Contains(t, generic, "gpt-4o")
 }
@@ -361,4 +459,53 @@ func TestSharedEndpointRebindsToBoundNewAPIExtension(t *testing.T) {
 	require.Nil(t, SetupContextForSelectedChannel(c, channel, "task-model"))
 	assert.Equal(t, "alpha", c.GetString("task_plugin_key"), "the first bound candidate executes regardless of the earlier pin")
 	assert.Equal(t, "alpha", c.MustGet(jsplugin.ContextKeyPinnedEndpoint).(jsplugin.PinnedEndpoint).Plugin.Meta.Key)
+}
+
+func setupChannelRoutingTestDB(t *testing.T, dialect string) *gorm.DB {
+	t.Helper()
+	dsn := ""
+	if dialect != "sqlite" {
+		dsn = os.Getenv("TEST_" + strings.ToUpper(dialect) + "_DSN")
+		if dsn == "" {
+			t.Skip("database test DSN not configured")
+		}
+	}
+	previousDB, previousMain, previousLog := model.DB, common.MainDatabaseType(), common.LogDatabaseType()
+	previousPath, previousMaster := common.SQLitePath, common.IsMasterNode
+	previousCache, previousRedis := common.MemoryCacheEnabled, common.RedisEnabled
+	common.SQLitePath, common.IsMasterNode = t.TempDir()+"/routing.db", false
+	common.RedisEnabled = false
+	t.Setenv("SQL_DSN", dsn)
+	require.NoError(t, model.InitDB())
+	database := model.DB
+	// Every table belongs to this run, including when a developer points
+	// a test DSN at a database shared with another test suite.
+	database.Config.NamingStrategy = schema.NamingStrategy{TablePrefix: "endpoint_route_" + common.GetUUID() + "_"}
+	require.NoError(t, database.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.Task{}))
+	t.Cleanup(func() {
+		for _, table := range []any{&model.Ability{}, &model.Channel{}, &model.Task{}} {
+			require.NoError(t, database.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(table).Error)
+		}
+		common.MemoryCacheEnabled = true
+		model.InitChannelCache()
+		require.NoError(t, database.Migrator().DropTable(&model.Ability{}, &model.Channel{}, &model.Task{}))
+		model.DB = previousDB
+		common.SetDatabaseTypes(previousMain, previousLog)
+		common.SQLitePath, common.IsMasterNode = previousPath, previousMaster
+		common.MemoryCacheEnabled, common.RedisEnabled = previousCache, previousRedis
+		if previousDB != nil {
+			model.InitChannelCache()
+		}
+		sqlDB, err := database.DB()
+		require.NoError(t, err)
+		require.NoError(t, sqlDB.Close())
+	})
+	query := "SELECT version()"
+	if dialect == "sqlite" {
+		query = "SELECT sqlite_version()"
+	}
+	var version string
+	require.NoError(t, database.Raw(query).Scan(&version).Error)
+	t.Logf("database version: %s", version)
+	return database
 }

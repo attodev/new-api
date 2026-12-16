@@ -24,6 +24,7 @@ distributor.model_name_required: "모델 이름이 지정되지 않았습니다.
 distributor.invalid_playground_request: "잘못된 플레이그라운드 요청입니다: {{.Error}}"
 distributor.group_access_denied: "이 그룹에 접근할 권한이 없습니다"
 distributor.get_channel_failed: "그룹 {{.Group}}에서 모델 {{.Model}}에 사용할 수 있는 채널을 가져오지 못했습니다(distributor): {{.Error}}"
+distributor.model_not_found: "이 요청에서 사용할 수 있는 어떤 그룹에도 모델 {{.Model}}이(가) 설정되어 있지 않습니다"
 distributor.no_available_channel: "그룹 {{.Group}}에서 모델 {{.Model}}에 사용할 수 있는 채널이 없습니다(distributor)"
 distributor.no_available_channel_task_plugin: "그룹 {{.Group}}에서 모델 {{.Model}}에 사용할 수 있는 채널이 없습니다. 이 모델은 작업 플러그인이 처리하지만 이 모델을 제공하는 활성화된 채널이 없습니다(distributor)"
 distributor.invalid_request_parse_model: "모델을 파싱할 수 없습니다"
@@ -38,6 +39,7 @@ relay.group_upstream_saturated: "현재 그룹의 업스트림 처리 용량이 
 relay.retry_get_channel_failed: "그룹 {{.Group}}에서 모델 {{.Model}}에 사용할 수 있는 채널을 가져오지 못했습니다(retry): {{.Error}}"
 relay.retry_no_available_channel: "그룹 {{.Group}}에서 모델 {{.Model}}에 사용할 수 있는 채널이 없습니다(retry)"
 relay.access_token_unsupported: "여기에서는 액세스 토큰을 사용할 수 없습니다"
+relay.upstream_no_output: "업스트림이 아무것도 반환하지 않고 응답을 끝냈습니다"
 
 # Emails and the name of the token created at registration
 user.default_token_name: "{{.Username}}의 초기 API 키"
