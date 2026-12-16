@@ -100,5 +100,34 @@ func TestKlingResponsesProtocol(t *testing.T) {
 		facts, err := adaptor.ExtractUsageFactsValidated(c, info)
 		require.NoError(t, err)
 		assert.Equal(t, 2.0, facts["units"], "kling-v1 std costs 0.2 credits per second")
+
+		for _, tc := range []struct {
+			name      string
+			decoder   []string
+			body      map[string]any
+			wantMode  string
+			wantUnits float64
+		}{
+			{"metadata mode overrides the top-level mode", openaiVideo, map[string]any{"model": "kling-v1", "prompt": "a cat", "mode": "std", "seconds": "5", "metadata": map[string]any{"mode": "pro"}}, "pro", 3.5},
+			{"metadata cannot replace the billed model", openaiVideo, map[string]any{"model": "kling-v1", "prompt": "a cat", "seconds": "5", "metadata": map[string]any{"model": "kling-v2-master", "model_name": "kling-v2-master"}}, "std", 1},
+			{"native body is sent with the channel-mapped model", native, map[string]any{"model_name": "client-alias", "prompt": "a cat", "mode": "pro", "duration": "5"}, "pro", 3.5},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				adaptor, c, info, taskErr := submit(t, tc.decoder, tc.body)
+				require.Nil(t, taskErr)
+				reader, err := adaptor.BuildRequestBody(c, info)
+				require.NoError(t, err)
+				encoded, err := io.ReadAll(reader)
+				require.NoError(t, err)
+				var sent map[string]any
+				require.NoError(t, common.Unmarshal(encoded, &sent))
+				assert.Equal(t, tc.wantMode, sent["mode"])
+				assert.Equal(t, "kling-v1", sent["model_name"])
+				assert.Equal(t, "kling-v1", sent["model"])
+				facts, err := adaptor.ExtractUsageFactsValidated(c, info)
+				require.NoError(t, err)
+				assert.Equal(t, tc.wantUnits, facts["units"])
+			})
+		}
 	})
 }
