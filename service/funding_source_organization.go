@@ -172,6 +172,7 @@ type OrganizationSubscriptionFunding struct {
 	organizationUserSubscriptionId int
 	preConsumed                    int64
 	organizationWalletConsumed     int64
+	settledDelta                   int64 // plan usage the last Settle really applied
 	AmountTotal                    int64
 	AmountUsedAfter                int64
 	PlanId                         int
@@ -214,21 +215,38 @@ func (o *OrganizationSubscriptionFunding) PreConsume(_ int) error {
 }
 
 func (o *OrganizationSubscriptionFunding) Settle(delta int) error {
+	return o.adjust(delta, true)
+}
+
+// adjust moves the plan usage and the organization wallet together. A final
+// settlement (capAtTotal) stops the plan at its total; a reservation made while
+// the request is running is refused when the plan cannot cover it.
+func (o *OrganizationSubscriptionFunding) adjust(delta int, capAtTotal bool) error {
 	d := int64(delta)
+	o.settledDelta = 0
 	if d == 0 {
 		return nil
 	}
 	if d > 0 {
-		if err := model.PostConsumeOrganizationUserSubscriptionDelta(o.organizationUserSubscriptionId, d); err != nil {
+		// The plan is the member's limit and stops at its total; the organization
+		// wallet pays for the usage, so it is charged in full.
+		applied, err := d, error(nil)
+		if capAtTotal {
+			applied, err = model.SettleOrganizationUserSubscriptionDelta(o.organizationUserSubscriptionId, d)
+		} else {
+			err = model.PostConsumeOrganizationUserSubscriptionDelta(o.organizationUserSubscriptionId, d)
+		}
+		if err != nil {
 			return err
 		}
 		if err := model.DecreaseOrganizationQuota(o.organizationId, d); err != nil {
-			if rollbackErr := model.PostConsumeOrganizationUserSubscriptionDelta(o.organizationUserSubscriptionId, -d); rollbackErr != nil {
-				common.SysLog(common.LogText("error rolling back organization subscription charge (subscriptionId=%d, delta=%d): %s", o.organizationUserSubscriptionId, d, rollbackErr.Error()))
+			if rollbackErr := model.PostConsumeOrganizationUserSubscriptionDelta(o.organizationUserSubscriptionId, -applied); rollbackErr != nil {
+				common.SysLog(common.LogText("error rolling back organization subscription charge (subscriptionId=%d, delta=%d): %s", o.organizationUserSubscriptionId, applied, rollbackErr.Error()))
 			}
 			return err
 		}
 		o.organizationWalletConsumed += d
+		o.settledDelta = applied
 		return nil
 	}
 
@@ -236,12 +254,14 @@ func (o *OrganizationSubscriptionFunding) Settle(delta int) error {
 	if err := model.IncreaseOrganizationQuota(o.organizationId, refund); err != nil {
 		return err
 	}
-	if err := model.PostConsumeOrganizationUserSubscriptionDelta(o.organizationUserSubscriptionId, d); err != nil {
+	applied, err := model.SettleOrganizationUserSubscriptionDelta(o.organizationUserSubscriptionId, d)
+	if err != nil {
 		if rollbackErr := model.DecreaseOrganizationQuota(o.organizationId, refund); rollbackErr != nil {
 			common.SysLog(common.LogText("error rolling back organization wallet refund (organizationId=%d, amount=%d): %s", o.organizationId, refund, rollbackErr.Error()))
 		}
 		return err
 	}
+	o.settledDelta = applied
 	o.organizationWalletConsumed -= refund
 	if o.organizationWalletConsumed < 0 {
 		o.organizationWalletConsumed = 0

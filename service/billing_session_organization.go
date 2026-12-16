@@ -200,7 +200,7 @@ func reserveOrganizationFunding(funding FundingSource, delta int, requireAvailab
 		if requireAvailableQuota {
 			return reserveOrganizationSubscriptionAtomically(f, delta, lang)
 		}
-		if err := f.Settle(delta); err != nil {
+		if err := f.adjust(delta, false); err != nil {
 			return types.NewErrorWithStatusCode(
 				errors.New(i18n.Translate(lang, i18n.MsgQuotaSubscriptionInsufficient, map[string]any{"Error": err.Error()})),
 				types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())

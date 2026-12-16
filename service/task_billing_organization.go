@@ -15,7 +15,8 @@ func taskAdjustOrganizationFunding(task *model.Task, delta int) (bool, error) {
 	orgId := task.PrivateData.OrganizationId
 	if taskIsOrganizationSubscription(task) {
 		subId := task.PrivateData.SubscriptionId
-		if err := model.PostConsumeOrganizationUserSubscriptionDelta(subId, int64(delta)); err != nil {
+		applied, err := model.SettleOrganizationUserSubscriptionDelta(subId, int64(delta))
+		if err != nil {
 			return true, err
 		}
 		if orgId <= 0 {
@@ -29,8 +30,8 @@ func taskAdjustOrganizationFunding(task *model.Task, delta int) (bool, error) {
 		}
 		if orgErr != nil {
 			// Undo the plan step so a retried settlement or refund does not apply it twice.
-			if rollbackErr := model.PostConsumeOrganizationUserSubscriptionDelta(subId, -int64(delta)); rollbackErr != nil {
-				common.SysLog(common.LogText("error undoing task organization subscription delta (task=%s, subscriptionId=%d, delta=%d): %s", task.TaskID, subId, delta, rollbackErr.Error()))
+			if rollbackErr := model.PostConsumeOrganizationUserSubscriptionDelta(subId, -applied); rollbackErr != nil {
+				common.SysLog(common.LogText("error undoing task organization subscription delta (task=%s, subscriptionId=%d, delta=%d): %s", task.TaskID, subId, applied, rollbackErr.Error()))
 			}
 		}
 		return true, orgErr

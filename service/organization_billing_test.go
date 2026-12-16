@@ -11,6 +11,7 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -595,4 +596,62 @@ func TestOrganizationWalletShortfallNamesTheOrganizationWallet(t *testing.T) {
 	}
 	require.Equal(t, 100, getUserQuotaForBillingTest(t, 2))
 	require.Equal(t, int64(10), getOrganizationForBillingTest(t, 1).Quota)
+}
+
+// A request that used more than the plan has left fills the plan, so the next
+// request is refused instead of passing on a small pre-consume. The organization
+// wallet pays for all of the usage. A reservation made while the request is
+// still running keeps being refused beyond the plan.
+func TestOrganizationSubscriptionSettlementCapsPlanAndChargesWalletInFull(t *testing.T) {
+	truncate(t)
+	seedOrganizationUser(t, 1, "owner", 1000, 1, model.OrganizationRoleOwner)
+	seedOrganizationUser(t, 2, "member", 100, 1, model.OrganizationRoleMember)
+	seedOrganization(t, 1, 1)
+	sub, err := createOrganizationPlanAndAssign(t, 1, 2, 80)
+	require.NoError(t, err)
+	planUsed := func() int64 {
+		var reloaded model.OrganizationUserSubscription
+		require.NoError(t, model.DB.First(&reloaded, sub.Id).Error)
+		return reloaded.AmountUsed
+	}
+	newSession := func(requestId string, quota int) (*BillingSession, *relaycommon.RelayInfo, *types.NewAPIError) {
+		info := &relaycommon.RelayInfo{RequestId: requestId, UserId: 2, OriginModelName: "test-model", IsPlayground: true, ForcePreConsume: true}
+		session, apiErr := NewBillingSession(newOrganizationBillingContext(), info, quota)
+		return session, info, apiErr
+	}
+
+	session, info, apiErr := newSession("org-sub-overrun", 10)
+	require.Nil(t, apiErr)
+	require.Error(t, session.Reserve(200), "a running request cannot reserve beyond the plan")
+	assert.Equal(t, int64(10), planUsed())
+	assert.Equal(t, int64(990), getOrganizationForBillingTest(t, 1).Quota)
+
+	require.NoError(t, session.Settle(200))
+	assert.Equal(t, int64(80), planUsed())
+	assert.Equal(t, int64(70), info.SubscriptionPostDelta)
+	assert.Equal(t, int64(800), getOrganizationForBillingTest(t, 1).Quota)
+
+	_, _, apiErr = newSession("org-sub-after-overrun", 1)
+	require.NotNil(t, apiErr)
+	assert.Equal(t, http.StatusForbidden, apiErr.StatusCode)
+	assert.Equal(t, int64(800), getOrganizationForBillingTest(t, 1).Quota)
+}
+
+func TestTaskOrganizationSubscriptionOverrunCapsPlan(t *testing.T) {
+	truncate(t)
+	seedOrganizationUser(t, 2, "member", 100, 1, model.OrganizationRoleMember)
+	seedOrganization(t, 1, 1)
+	sub, err := createOrganizationPlanAndAssign(t, 1, 2, 80)
+	require.NoError(t, err)
+	task := &model.Task{UserId: 2, PrivateData: model.TaskPrivateData{
+		BillingSource: BillingSourceOrganizationSubscription, SubscriptionId: sub.Id, OrganizationId: 1,
+	}}
+
+	handled, err := taskAdjustOrganizationFunding(task, 150)
+	require.True(t, handled)
+	require.NoError(t, err)
+	var reloaded model.OrganizationUserSubscription
+	require.NoError(t, model.DB.First(&reloaded, sub.Id).Error)
+	assert.Equal(t, int64(80), reloaded.AmountUsed)
+	assert.Equal(t, int64(850), getOrganizationForBillingTest(t, 1).Quota)
 }
