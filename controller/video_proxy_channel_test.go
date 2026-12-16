@@ -74,7 +74,7 @@ func TestPrivateChannelMediaDownloadEndpoints(t *testing.T) {
 				}).Error)
 				task.SetData(map[string]any{"response": map[string]any{
 					"generateVideoResponse": map[string]any{
-						"generatedVideos": []any{map[string]any{"video": map[string]any{"uri": upstream.URL + "/start"}}},
+						"generatedSamples": []any{map[string]any{"video": map[string]any{"uri": upstream.URL + "/start"}}},
 					},
 				}})
 				require.NoError(t, model.DB.Save(task).Error)
