@@ -89,3 +89,8 @@ organization.wallet_reserve_insufficient: "조직 지갑 쿼터가 부족합니�
 # fork: O13 — Open WebUI relay errors
 openwebui.auth_failed: "Open WebUI 인증에 실패했습니다. 관리자에게 문의해 주세요"
 openwebui.not_linked: "Open WebUI 계정이 new-api 계정에 연결되어 있지 않습니다"
+
+# fork: O14 — image concurrency limit
+image.concurrency_limit_exceeded: "지금 생성 중인 이미지가 많습니다. 잠시 후 다시 시도해 주세요"
+image.count_exceeds_limit: "요청한 이미지 수가 게이트웨이가 한 번에 허용하는 수({{.Max}})를 넘습니다"
+image.edit_body_too_large: "이미지 편집 요청 본문이 {{.MaxMB}}MB를 넘습니다"

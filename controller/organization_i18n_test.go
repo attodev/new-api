@@ -31,7 +31,6 @@ var forkMessageSources = []string{
 	"controller/topup_expire_admin.go",
 	"model/topup_expire_fork.go",
 	"model/wallet_ceiling_fork.go",
-	"controller/email_send_error_fork.go",
 	"controller/option_openwebui_fork.go",
 	"controller/oauth2_provider.go",
 	"controller/openwebui_link.go",

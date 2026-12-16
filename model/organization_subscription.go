@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -657,6 +658,45 @@ func PostConsumeOrganizationUserSubscriptionDelta(organizationUserSubscriptionId
 	return DB.Transaction(func(tx *gorm.DB) error {
 		return postConsumeOrganizationUserSubscriptionDeltaTx(tx, organizationUserSubscriptionId, delta)
 	})
+}
+
+// SettleOrganizationUserSubscriptionDelta applies a post-request settlement
+// delta and returns the amount actually applied to AmountUsed. It mirrors
+// SettleUserSubscriptionDelta: the request already ran, so a charge beyond the
+// remaining allowance fills the plan to AmountTotal instead of being rejected,
+// which would leave the plan open and let later small requests pass for free.
+func SettleOrganizationUserSubscriptionDelta(organizationUserSubscriptionId int, delta int64) (applied int64, err error) {
+	if organizationUserSubscriptionId <= 0 {
+		return 0, errors.New("invalid organizationUserSubscriptionId")
+	}
+	if delta == 0 {
+		return 0, nil
+	}
+	err = DB.Transaction(func(tx *gorm.DB) error {
+		var sub OrganizationUserSubscription
+		if err := lockForUpdate(tx).Where("id = ?", organizationUserSubscriptionId).First(&sub).Error; err != nil {
+			return err
+		}
+		charge := delta
+		if charge > 0 {
+			limit := int64(math.MaxInt64)
+			if sub.AmountTotal > 0 {
+				limit = sub.AmountTotal
+			}
+			charge = min(charge, max(limit-max(sub.AmountUsed, 0), 0))
+		}
+		newUsed := max(sub.AmountUsed+charge, 0)
+		applied = newUsed - sub.AmountUsed
+		sub.AmountUsed = newUsed
+		return tx.Save(&sub).Error
+	})
+	if err != nil {
+		return 0, err
+	}
+	if delta > 0 && applied < delta {
+		common.SysLog(common.LogText("organization subscription %d exhausted at settlement, %d quota of the final delta is beyond the plan", organizationUserSubscriptionId, delta-applied))
+	}
+	return applied, nil
 }
 
 func postConsumeOrganizationUserSubscriptionDeltaTx(tx *gorm.DB, organizationUserSubscriptionId int, delta int64) error {
