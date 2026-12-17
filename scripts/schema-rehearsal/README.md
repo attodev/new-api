@@ -17,7 +17,7 @@ spec §5: 기존 운영 DB(bigint quota, Toss 테이블 포함)에서 재기반 
 
 스크립트는 검증을 직접 단언하고, 하나라도 어긋나면 `FAIL: ...`을 출력하며 0이 아닌 코드로 종료한다 (인자 오류/도구 누락은 2, 검증 실패는 1):
 - 기동 후 `quota`, `used_quota`, `aff_quota`, `aff_history` 네 컬럼이 모두 bigint
-- 지갑 행(가장 작은 user id)이 기동 전후 동일. 로컬 모드는 team 바이너리가 만든 `id=1` 행에 5000000000/3000000000을 시드한 뒤 그 값과 비교하고, `LEGACY_SKIP=1`에서는 실행 전에 읽은 값과 비교한다
+- 지갑 행(가장 작은 user id)이 기동 전후 동일. 로컬 모드는 team 바이너리의 초기 설정 API(`POST /api/setup`)로 만든 root(`id=1`) 행에 5000000000/3000000000을 시드한 뒤 그 값과 비교하고, `LEGACY_SKIP=1`에서는 실행 전에 읽은 값과 비교한다
 - 새 바이너리 로그에 `users.quota uses`, `failed to migrate`가 없음 (넓은 키워드 스캔은 참고용으로만 출력)
 
 새 바이너리는 포트가 비어 있어야(`PORT_NEW`, 기본 3301; team은 `PORT_LEGACY`, 기본 3302) 기동하며, 빈 작업 디렉터리(`$WORK/run-<dialect>/`)에서 실행되어 저장소의 `.env`를 읽지 않는다. 중단(Ctrl-C)해도 띄운 서버는 정리된다.
