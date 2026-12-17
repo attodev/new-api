@@ -43,11 +43,10 @@ var userQuotaWriteAllowlist = map[string]string{
 	"model/user_quota_adjustment.go:AdjustUserQuota":        "committed delta synced after commit",
 	"model/topup.go:creditTopUpQuota":                       "every caller syncs: syncCreditTopUpCache / syncCreditUserQuotaCache / checkin cacheIncrUserQuota",
 	"model/subscription.go:PurchaseSubscriptionWithBalance": "cacheDecrUserQuota after commit",
-	// users.quota — DB write, then the cache hash is invalidated by the caller
-	"model/organization.go:SetOrganizationMemberQuota":                     "service/org_user_export.go calls InvalidateUserCache after both call sites",
-	"model/organization.go:IncreaseOrganizationMemberQuota":                "invalidates the hash itself (InvalidateUserCache)",
-	"model/organization.go:clearOrganizationMembershipTx":                  "zeroes quota; callers invalidate: controller RemoveOrganizationUser, controller DeleteOrganization (owner), service ImportOrgUsersFromFile removeAbsent",
-	"model/organization_member_status.go:updateOrganizationMemberFieldsTx": "pass-through map; only controller UpdateOrganizationUser sets quota and it invalidates; import/assign maps carry no quota",
+	// users.quota — organization member limit
+	"model/organization.go:IncreaseOrganizationMemberQuota":                "applies the delta to the hash (syncOrganizationMemberQuotaCache)",
+	"model/organization.go:clearOrganizationMembershipTx":                  "zeroes quota; callers invalidate (InvalidateUserCache also lists pending charges for repair): controller RemoveOrganizationUser, controller DeleteOrganization (owner), service ImportOrgUsersFromFile removeAbsent",
+	"model/organization_member_status.go:updateOrganizationMemberFieldsTx": "pass-through map; UpdateOrganizationMemberFields applies a quota difference to the hash; import/assign maps carry no quota",
 	// users table, no quota key
 	"model/account_security.go:ChangeUserPassword": "map holds password/username/display_name only",
 	// other tables that happen to have a quota column

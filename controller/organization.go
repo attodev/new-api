@@ -785,9 +785,6 @@ func UpdateOrganizationUser(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	if err := model.InvalidateUserCache(target.Id); err != nil {
-		common.SysLog("failed to invalidate organization user cache: " + err.Error())
-	}
 	recordOrganizationAudit(c, "organization.user.update",
 		fmt.Sprintf("Updated organization %d member %d (%s)", organizationId, target.Id, formatOrganizationAuditFields(updates)), // fork: O13
 		organizationAuditParams(map[string]any{"organization_id": organizationId, "user_id": target.Id}, updates))
@@ -846,9 +843,6 @@ func AssignOrganizationUser(c *gin.Context) {
 	if err := model.AssignUserToOrganization(target.Id, organizationId, req.OrganizationRole); err != nil { // fork: O13
 		common.ApiError(c, err)
 		return
-	}
-	if err := model.InvalidateUserCache(target.Id); err != nil {
-		common.SysLog("failed to invalidate organization membership cache: " + err.Error())
 	}
 	recordOrganizationAudit(c, "organization.user.assign",
 		fmt.Sprintf("Assigned user %d to organization %d as %s (previous organization %d)", target.Id, organizationId, req.OrganizationRole, target.OrganizationId), // fork: O13

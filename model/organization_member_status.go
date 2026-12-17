@@ -63,9 +63,32 @@ func GetUserOrganizationMembership(userId int) (organizationId int, memberStatus
 // organization: a user who left (or moved) after the caller's permission check
 // is not written and ErrOrganizationMembershipChanged is returned. A write that
 // changes nothing (MySQL then reports 0 affected rows) is not an error while
-// the user is still a member.
+// the user is still a member. A "quota" key sets the member limit; the cached
+// balance then moves by the committed difference, like AdjustUserQuota.
 func UpdateOrganizationMemberFields(userId int, organizationId int, updates map[string]interface{}) error {
-	return updateOrganizationMemberFieldsTx(DB, userId, organizationId, updates)
+	if _, setsQuota := updates["quota"]; !setsQuota {
+		return updateOrganizationMemberFieldsTx(DB, userId, organizationId, updates)
+	}
+	var before, after User
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		err := lockForUpdate(tx).Select("id", "quota").
+			Where("id = ? AND organization_id = ?", userId, organizationId).First(&before).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrOrganizationMembershipChanged
+		}
+		if err != nil {
+			return err
+		}
+		if err := updateOrganizationMemberFieldsTx(tx, userId, organizationId, updates); err != nil {
+			return err
+		}
+		return tx.Select("id", "quota").Where("id = ?", userId).First(&after).Error
+	})
+	if err != nil {
+		return err
+	}
+	syncOrganizationMemberQuotaCache(userId, int64(after.Quota)-int64(before.Quota))
+	return nil
 }
 
 func updateOrganizationMemberFieldsTx(tx *gorm.DB, userId int, organizationId int, updates map[string]interface{}) error {

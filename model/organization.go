@@ -196,10 +196,20 @@ func IncreaseOrganizationMemberQuota(userId int, organizationId int, quota int) 
 	if result.RowsAffected == 0 {
 		return false, nil
 	}
-	if err := InvalidateUserCache(userId); err != nil {
-		common.SysLog(common.LogText("failed to invalidate user cache after organization member refund (userId=%d): %s", userId, err.Error()))
-	}
+	syncOrganizationMemberQuotaCache(userId, int64(quota))
 	return true, nil
+}
+
+// syncOrganizationMemberQuotaCache applies a committed member limit change to
+// the cached balance. The hash must not be deleted instead: in batch mode it
+// holds charges the database does not have yet, and a reload would forget them.
+func syncOrganizationMemberQuotaCache(userId int, delta int64) {
+	if delta == 0 {
+		return
+	}
+	if err := cacheIncrUserQuota(userId, delta); err != nil {
+		common.SysLog(common.LogText("failed to sync organization member limit to user quota cache (userId=%d): %s", userId, err.Error()))
+	}
 }
 
 func UpdateOrganizationUsedQuota(organizationId int, quota int64) error {
@@ -643,7 +653,9 @@ func SetOrganizationMemberQuota(userId int, organizationId int, quota int) error
 	if err := common.ValidateWalletQuota(quota); err != nil {
 		return err
 	}
-	return DB.Model(&User{}).
-		Where("id = ? AND organization_id = ?", userId, organizationId).
-		Update("quota", quota).Error
+	err := UpdateOrganizationMemberFields(userId, organizationId, map[string]any{"quota": quota})
+	if errors.Is(err, ErrOrganizationMembershipChanged) {
+		return nil // not a member (anymore): nothing to write
+	}
+	return err
 }
