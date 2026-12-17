@@ -31,6 +31,8 @@
 
 규모: fork 파일 10개 556줄(비테스트), fork 테스트 11파일 1,483줄, upstream 파일 훅 17개(Go 8파일)와 설정 문서 주석(`.env.example`, `docker-compose.yml`), Sentinel 재현 구성 `scripts/redis-sentinel/` 3파일.
 
+> 2026-12-17: `FreshUntil`은 upstream 서명의 `CacheExpiresAt`으로 바뀌었다(`docs/superpowers/specs/2026-12-17-auth-cache-integrity-design.md`). 아래 본문은 2026-10-15 기록이다.
+
 ## 1. 문제와 재현
 
 배치 업데이트(`BATCH_UPDATE_ENABLED=true`)를 켠 develop에서 사용자 지갑 잔액이 실제보다 많이 쓰여 최종 잔액이 음수가 될 수 있었다.

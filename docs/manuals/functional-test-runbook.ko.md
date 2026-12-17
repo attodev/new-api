@@ -47,8 +47,8 @@ docker compose logs --tail=200 newapi
 
 ## 3. Redis 상주 — `03-residency.sh`
 
-무엇을: 요청 뒤 `TTL user:<id>`가 수만 초, `FreshUntil`이 now±`SYNC_FREQUENCY` 안, `CacheSchema=2`인지. `FreshUntil`이 지난 뒤 요청하면 DB에서 다시 읽어 `FreshUntil`이 앞으로 밀리는지. DB에서 직접 그룹을 바꾸고(관리자 API는 캐시를 즉시 고치므로 재읽기 경로를 보려면 DB 변경이 맞다) Redis 해시의 `Group`이 바뀌기까지 몇 초인지 잰다(60초 안). 드리프트 로그 0건.
-실패하면: TTL이 작으면 `QUOTA_CACHE_TTL`이 600 같은 값으로 들어온 것. 그룹 반영이 60초를 넘으면 `FreshUntil` 갱신 경로를 본다(`docs/manuals/redis-quota-cache.ko.md`).
+무엇을: 요청 뒤 `TTL user:<id>`가 수만 초, `CacheExpiresAt`(밀리초)이 now+`SYNC_FREQUENCY` 안이고 `CacheMAC`이 있는지, `CacheSchema=2`인지. `CacheExpiresAt`이 지난 뒤 요청하면 DB에서 다시 읽어 `CacheExpiresAt`이 앞으로 밀리는지. DB에서 직접 그룹을 바꾸고(관리자 API는 캐시를 즉시 고치므로 재읽기 경로를 보려면 DB 변경이 맞다) Redis 해시의 `Group`이 바뀌기까지 몇 초인지 잰다(60초 안). 드리프트 로그 0건.
+실패하면: TTL이 작으면 `QUOTA_CACHE_TTL`이 600 같은 값으로 들어온 것. 그룹 반영이 60초를 넘으면 `CacheExpiresAt` 갱신 경로를 본다(`docs/manuals/redis-quota-cache.ko.md`).
 
 ## 4. 종료 경로 — `04-shutdown-flush.sh`
 

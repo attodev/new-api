@@ -2,6 +2,8 @@
 
 작성: 2026-10-15. 상태: 구현 완료 (2026-10-15). 기록: `docs/2026-10-15-quota-cache-residency.md`, 운영 문서: `docs/manuals/redis-quota-cache.ko.md`. 대상 브랜치: `develop` (worktree `/Users/molla/work/ai/new-api-rebase`).
 
+> 2026-12-17: 본문의 `FreshUntil`은 upstream 서명의 `CacheExpiresAt`으로 바뀌었고 값의 의미는 같다. `2026-12-17-auth-cache-integrity-design.md` 참고.
+
 ## 1. 목적
 
 배치 업데이트(`BATCH_UPDATE_ENABLED=true`)를 켠 develop에서, 사용자 지갑 잔액이 실제보다 많이 쓰여 최종 잔액이 음수가 되는 문제를 없앤다. 요청을 막지 않고, DB로 우회하지 않으며, upstream의 인증 장치(인증 버전 fence, 세션 캐시)는 지금 동작을 그대로 둔다.

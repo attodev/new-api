@@ -2,38 +2,21 @@ package model
 
 import (
 	"context"
-	"errors"
 
 	"github.com/QuantumNous/new-api/common"
 )
 
-// fork: O12 — 정보 신선 기한. 요청이 해시를 읽을 때만 확인하며, 지났으면
-// 사용자 정보만 DB에서 다시 읽어 덮어쓴다. 잔액은 두고 TTL은 연장하지 않는다.
-// 설계 §4.3, §4.4.
+// fork: O12 — 상주 해시의 쓰기와 읽기. 사용자 정보의 기한은 upstream 서명의
+// CacheExpiresAt(쓴 시각 + SYNC_FREQUENCY)이고, 지났거나 서명이 틀리면 정보만 DB에서
+// 다시 읽어 덮어쓴다. 잔액은 두고 TTL은 연장하지 않는다.
+// 설계 2026-10-15 §4.3·§4.4, 2026-12-17 §3.
 
-var errUserInfoStale = errors.New("user cache info is stale")
-
-func userInfoFreshUntil() int64 {
-	return common.GetTimestamp() + int64(userCacheTTLSeconds())
-}
-
-func userInfoStale(u *UserBase) bool {
-	return quotaCacheResidencyEnabled() && u.FreshUntil <= common.GetTimestamp()
-}
-
-// writeUserCacheResident is upstream writeUserCache's script (model/user_auth_cache.go)
-// with three changes: FreshUntil is written, EXPIRE is set only when the hash
-// has no TTL yet (new hash), and that TTL is the quota TTL. Keep in sync on merges.
+// writeUserCacheResident is upstream writeUserCache's script (model/user_auth_cache.go),
+// run after the caller signed the snapshot, with two changes: EXPIRE is set only
+// when the hash has no TTL yet (new hash) and that TTL is the quota TTL, and
+// replacing an unreadable Quota returns 2. Keep in sync on merges.
 // upstream 복사본, 병합 때 원본 변경 반영.
-func writeUserCacheResident(user *UserBase, includeQuota bool) error {
-	user.CacheSchema = userCacheSchemaVersion
-	if user.AuthVersion <= 0 {
-		return errors.New("invalid user auth version")
-	}
-	includeQuotaArg := "0"
-	if includeQuota {
-		includeQuotaArg = "1"
-	}
+func writeUserCacheResident(user *UserBase, mac string, includeQuotaArg string) error {
 	const script = `
 local incoming = tonumber(ARGV[1])
 local pending = tonumber(redis.call('GET', KEYS[2]) or '0')
@@ -55,25 +38,36 @@ redis.call('HSET', KEYS[1],
   'Id', ARGV[2], 'Group', ARGV[3], 'Email', ARGV[4],
   'Status', ARGV[5], 'Role', ARGV[6], 'Username', ARGV[7],
   'Setting', ARGV[8], 'AuthVersion', ARGV[1], 'CacheSchema', ARGV[9],
-  'FreshUntil', ARGV[13])
-if ARGV[10] == '1' and redis.call('HEXISTS', KEYS[1], 'Quota') == 0 then
+  'CacheExpiresAt', ARGV[13], 'CacheMAC', ARGV[14])
+local result = 1
+local quota = redis.call('HGET', KEYS[1], 'Quota')
+if ARGV[10] == '1' and not string.match(quota or '', '^-?%d+$') then
   redis.call('HSET', KEYS[1], 'Quota', ARGV[11])
+  if quota then
+    result = 2
+  end
 end
 if redis.call('TTL', KEYS[1]) < 0 then
   redis.call('EXPIRE', KEYS[1], ARGV[12])
 end
-return 1`
+return result`
 	result, err := common.RDB.Eval(context.Background(), script,
 		[]string{getUserCacheKey(user.Id), getUserAuthFenceKey(user.Id), getUserAuthVersionKey(user.Id)},
 		user.AuthVersion, user.Id, user.Group, user.Email, user.Status, user.Role,
 		user.Username, user.Setting, user.CacheSchema, includeQuotaArg, user.Quota,
-		quotaCacheTTLSeconds(), userInfoFreshUntil(),
+		quotaCacheTTLSeconds(), user.CacheExpiresAt, mac,
 	).Int()
 	if err != nil {
 		return err
 	}
 	if result == 0 {
 		return ErrUserAuthCachePending
+	}
+	if result == 2 {
+		// The database balance may still miss queued charges; repair drops the
+		// hash once nothing is pending so it is filled again.
+		common.SysError(common.LogText("user quota cache was unreadable and reset from the database: user=%d", user.Id))
+		requeueUserCacheRepair(user.Id)
 	}
 	return nil
 }

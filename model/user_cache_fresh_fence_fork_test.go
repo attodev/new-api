@@ -11,7 +11,7 @@ import (
 )
 
 // fork: O12 — 상주(QUOTA_CACHE_TTL > 0)에서 인증 fence 시나리오. upstream 테스트는
-// 상주가 꺼진 상태(테스트 기본값)로 그대로 두고, 여기서는 FreshUntil을 HSET으로
+// 상주가 꺼진 상태(테스트 기본값)로 그대로 두고, 여기서는 서명된 CacheExpiresAt을
 // 지나게 만들어 실제 시계를 기다리지 않고 같은 성질을 고정한다. 설계 §4.5.
 
 func dbAuthVersion(t *testing.T, userID int) int64 {
@@ -39,26 +39,26 @@ func TestResidentHashRecoversAfterRolledBackFenceExpires(t *testing.T) {
 	require.NoError(t, SetUserAuthVersionFence(user.Id, version+1))
 	_, err = GetUserCache(user.Id)
 	require.ErrorIs(t, err, ErrUserAuthCachePending, "fresh hash is fenced")
-	setHashField(t, user.Id, "FreshUntil", 1)
+	expireUserInfo(t, user.Id)
 	_, err = GetUserCache(user.Id)
 	require.ErrorIs(t, err, ErrUserAuthCachePending, "stale hash re-read is fenced too")
 
 	fenceTTL := userAuthFenceTTLSeconds()
 	server.FastForward(time.Duration(fenceTTL+1) * time.Second)
 	require.False(t, server.Exists(getUserAuthFenceKey(user.Id)))
-	setHashField(t, user.Id, "FreshUntil", 1)
+	expireUserInfo(t, user.Id)
 
 	got, err := GetUserCache(user.Id)
 	require.NoError(t, err)
 	require.Equal(t, version, got.AuthVersion, "DB version unchanged by the rollback")
 	require.Equal(t, 900, got.Quota, "cached balance intact")
 	require.Equal(t, time.Duration(1000-fenceTTL-1)*time.Second, userHashTTL(t, user.Id), "re-read does not extend TTL")
-	require.Greater(t, got.FreshUntil, common.GetTimestamp())
+	require.Greater(t, got.CacheExpiresAt, time.Now().UnixMilli())
 }
 
 // Mirrors upstream TestIndependentRedisAuthVersionAdvanceConvergesAfterCacheTTL
 // (service/auth_session_test.go): node A advances the version on its own
-// Redis; node B's resident hash converges once FreshUntil passes instead of
+// Redis; node B's resident hash converges once CacheExpiresAt passes instead of
 // when the hash TTL runs out.
 func TestResidentHashConvergesAfterIndependentNodeAdvancesAuthVersion(t *testing.T) {
 	truncateTables(t)
@@ -86,9 +86,9 @@ func TestResidentHashConvergesAfterIndependentNodeAdvancesAuthVersion(t *testing
 
 	got, err := GetUserCache(user.Id)
 	require.NoError(t, err)
-	require.Equal(t, version, got.AuthVersion, "node B serves its fresh hash until FreshUntil passes")
+	require.Equal(t, version, got.AuthVersion, "node B serves its fresh hash until CacheExpiresAt passes")
 
-	setHashField(t, user.Id, "FreshUntil", 1)
+	expireUserInfo(t, user.Id)
 	got, err = GetUserCache(user.Id)
 	require.NoError(t, err)
 	require.Equal(t, "vip", got.Group)

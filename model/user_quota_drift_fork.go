@@ -52,7 +52,7 @@ func observeUserQuotaDrift(userID int, cacheQuota int, dbQuota int) {
 	prev, seen := userQuotaDriftMemory[userID]
 	if seen && now-prev.at < int64(userCacheTTLSeconds()) {
 		// Too close to the remembered observation (e.g. concurrent re-reads at the
-		// FreshUntil boundary): another node's delta may still be pending. Keep it.
+		// CacheExpiresAt boundary): another node's delta may still be pending. Keep it.
 		return
 	}
 	userQuotaDriftMemory[userID] = userQuotaDriftObservation{cacheQuota: cacheQuota, diff: diff, at: now}
