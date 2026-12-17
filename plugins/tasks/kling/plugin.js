@@ -162,18 +162,21 @@ function validateKlingDuration(value) {
   return n;
 }
 
+// The duration Kling receives and the one billed: metadata.duration (the whole
+// body on native routes) overrides the top-level duration, which defaults to 5.
 function outboundDuration(req) {
-  const n = Number(req && req.duration);
-  if (Number.isFinite(n) && n > 0) return n;
   const metadata = (req && req.metadata) || {};
-  const fromMeta = Number(metadata.duration);
-  if (Number.isFinite(fromMeta) && fromMeta > 0) return fromMeta;
-  return 5;
+  let value = metadata.duration;
+  if (value === undefined || value === null) value = req && req.duration;
+  if (value === undefined || value === null) return 5;
+  return validateKlingDuration(value);
 }
 
+// The mode Kling receives and the one billed: like the duration, metadata.mode
+// overrides the top-level mode.
 function outboundMode(req, model) {
   const metadata = (req && req.metadata) || {};
-  return resolveKlingMode(model, (req && req.mode) || metadata.mode);
+  return resolveKlingMode(model, trimmed(metadata.mode) || (req && req.mode));
 }
 
 function hasKlingImage(req, hasInputReferenceFile) {
@@ -240,16 +243,16 @@ export function buildSubmitRequest(ctx) {
     {
       prompt: req.prompt,
       image: req.image,
-      mode: outboundMode(req, model),
-      duration: String(req.duration || 5),
       aspect_ratio: aspectRatio(req.size),
-      model_name: model,
-      model: model,
       cfg_scale: 0.5,
     },
     metadata
   );
-  body.mode = outboundMode({ mode: body.mode, metadata: metadata }, model);
+  // metadata carries the other Kling fields and cannot replace the billed model.
+  body.model_name = model;
+  body.model = model;
+  body.mode = outboundMode(req, model);
+  body.duration = String(outboundDuration(req));
   if (body.image) body.image = filePlaceholder(body.image);
   if (body.image_tail) body.image_tail = filePlaceholder(body.image_tail);
   if (!body.prompt) delete body.prompt;

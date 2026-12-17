@@ -1074,6 +1074,55 @@ test('a failed creation keeps its draft and prevents duplicate submission while 
   expect(screen.getByLabelText('Name *')).toHaveValue('Video A')
 })
 
+test.each(['create', 'edit'] as const)(
+  'VolcEngine %s exposes upstream discovery and lets users select fetched models',
+  async (mode) => {
+    editingChannel.type = 45
+    const post = vi.spyOn(api, 'post').mockResolvedValue({
+      data: { success: true, data: ['upstream-model'] },
+    })
+    const user = userEvent.setup()
+    render(
+      <ConfigurationHarness
+        currentRow={mode === 'edit' ? editingChannel : undefined}
+      />
+    )
+    if (mode === 'create') {
+      await user.click(screen.getByRole('option', { name: /^VolcEngine / }))
+      fireEvent.change(screen.getByLabelText('API Key *'), {
+        target: { value: 'test-key' },
+      })
+    } else {
+      await screen.findByDisplayValue('Existing channel')
+    }
+
+    const fetch = screen.getByRole('button', { name: 'Fetch from Upstream' })
+    expect(fetch).toBeEnabled()
+    await user.click(fetch)
+    await user.click(
+      await screen.findByRole('checkbox', { name: 'upstream-model' })
+    )
+    expect(screen.getByRole('button', { name: 'upstream-model' })).toBeVisible()
+    if (mode === 'create') {
+      expect(post).toHaveBeenCalledWith(
+        '/api/channel/fetch_models',
+        expect.objectContaining({
+          type: 45,
+          key: 'test-key',
+          base_url: 'https://ark.cn-beijing.volces.com',
+        }),
+        expect.anything()
+      )
+    } else {
+      expect(api.get).toHaveBeenCalledWith(
+        '/api/channel/fetch_models/42',
+        expect.anything()
+      )
+      expect(post).not.toHaveBeenCalled()
+    }
+  }
+)
+
 test('model discovery discards a response for old credentials and retains manually selected models', async () => {
   const oldReply = deferredResponse<{
     data: { success: boolean; data: string[] }
@@ -1231,6 +1280,102 @@ test('quick options and detailed settings share changes across tabs and save the
     upstream_model_update_auto_sync_enabled: true,
   })
 })
+
+test.each(['stacked', 'inline'])(
+  'advanced custom body passthrough saves and reloads from %s quick options and can be disabled in detailed settings',
+  async (layout) => {
+    if (layout === 'inline') useWideScreen()
+    const settings = {
+      advanced_custom: {
+        advanced_routes: [
+          {
+            incoming_path: '/v1/chat/completions',
+            upstream_path: '/v1/chat/completions',
+            converter: 'none',
+          },
+        ],
+      },
+    }
+    editingChannel = {
+      ...editingChannel,
+      type: 58,
+      settings: JSON.stringify(settings),
+      header_override: '{"*":true}',
+    }
+    const put = vi
+      .spyOn(api, 'put')
+      .mockImplementation(async (_url, payload) => {
+        editingChannel = { ...editingChannel, ...(payload as Partial<Channel>) }
+        return { data: { success: true } }
+      })
+    const user = userEvent.setup()
+    render(<ConfigurationHarness currentRow={editingChannel} />)
+    await screen.findByDisplayValue('Existing channel')
+    const quick = within(screen.getByRole('group', { name: 'Quick options' }))
+    const toggle = quick.getByRole('switch', { name: 'Pass Through Body' })
+    expect(toggle).not.toBeChecked()
+    expect(
+      quick.getByRole('switch', { name: 'Pass Through Request Headers' })
+    ).toBeChecked()
+    await user.click(toggle)
+    const warning = await screen.findByRole('alertdialog', {
+      name: 'Enable request body passthrough?',
+    })
+    expect(warning).toHaveTextContent(
+      'Channel-level body passthrough applies to all routes. Requests to routes that require format conversion will fail. To enable passthrough for selected routes only, use the route-level switches instead.'
+    )
+    await user.click(within(warning).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    )
+    expect(toggle).not.toBeChecked()
+    await user.click(toggle)
+    await user.click(
+      await screen.findByRole('button', { name: 'Enable passthrough' })
+    )
+    expect(toggle).toBeChecked()
+    await user.click(screen.getByRole('button', { name: 'Update Channel' }))
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+    expect(JSON.parse(editingChannel.setting ?? '{}')).toMatchObject({
+      pass_through_body_enabled: true,
+    })
+    expect(JSON.parse(editingChannel.settings ?? '{}').advanced_custom).toEqual(
+      settings.advanced_custom
+    )
+    expect(JSON.parse(editingChannel.header_override ?? '{}')).toEqual({
+      '*': true,
+    })
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Update Channel' })
+      ).not.toBeInTheDocument()
+    )
+    await user.click(screen.getByRole('button', { name: 'Open channel' }))
+    await screen.findByDisplayValue('Existing channel')
+    expect(
+      within(screen.getByRole('group', { name: 'Quick options' })).getByRole(
+        'switch',
+        { name: 'Pass Through Body' }
+      )
+    ).toBeChecked()
+    await user.click(screen.getByRole('tab', { name: /Request & Response/ }))
+    const detailed = within(
+      screen.getByRole('group', { name: 'Request processing' })
+    ).getByRole('switch', { name: 'Pass Through Body' })
+    expect(detailed).toBeChecked()
+    await user.click(detailed)
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Update Channel' }))
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(2))
+    expect(JSON.parse(editingChannel.setting ?? '{}')).toMatchObject({
+      pass_through_body_enabled: false,
+    })
+    expect(JSON.parse(editingChannel.settings ?? '{}').advanced_custom).toEqual(
+      settings.advanced_custom
+    )
+  }
+)
 
 test('quick options show only applicable shortcuts when the provider changes', async () => {
   const user = userEvent.setup()

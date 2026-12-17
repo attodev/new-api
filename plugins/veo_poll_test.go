@@ -59,3 +59,29 @@ func TestVeoParseTaskResultTreatsMissingDoneAsInProgress(t *testing.T) {
 		}
 	}
 }
+
+// The REST operation names its videos generatedSamples; generatedVideos is the
+// SDKs' name for the same list after conversion.
+func TestVeoReadsGeneratedSamplesFromTheRESTOperation(t *testing.T) {
+	source, err := builtinplugins.Source("google")
+	require.NoError(t, err)
+	plugin, err := jsplugin.NewRegistry().RegisterFactory(source, jsplugin.Options{Key: "google"})
+	require.NoError(t, err)
+	const uri = "https://generativelanguage.example/v1beta/files/f1:download?alt=media"
+	operation := map[string]any{"name": "operations/abc", "done": true, "response": map[string]any{
+		"generateVideoResponse": map[string]any{"generatedSamples": []any{map[string]any{"video": map[string]any{"uri": uri}}}},
+	}}
+
+	parsed, err := plugin.Engine.Call(t.Context(), "parseTaskResult", map[string]any{}, operation)
+	require.NoError(t, err)
+	result, ok := parsed.(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "SUCCESS", result["status"])
+	assert.Equal(t, uri, result["remoteUrl"])
+
+	listed, err := plugin.Engine.Call(t.Context(), "listArtifacts", map[string]any{"status": "SUCCESS", "data": operation})
+	require.NoError(t, err)
+	encoded, err := common.Marshal(listed)
+	require.NoError(t, err)
+	assert.JSONEq(t, `[{"key":"video","type":"video"}]`, string(encoded))
+}

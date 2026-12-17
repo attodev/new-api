@@ -206,7 +206,7 @@ build_legacy() {
 
 # ---- the rehearsal ----
 rehearse() { # $1=dialect
-  local d="$1" want_wallet got cnt rows n bad logf
+  local d="$1" want_wallet got cnt rows n bad logf setup
   prepare_dialect "$d"
   logf="$WORK/new-$d.log"
 
@@ -214,11 +214,15 @@ rehearse() { # $1=dialect
     log "[$d] legacy binary creates the old schema"
     start_binary "$d" "$WORK/new-api-legacy" "$PORT_LEGACY" "$DSN" "$WORK/legacy-$d.log"
     wait_http "$PORT_LEGACY" "$SERVER_PID" "$WORK/legacy-$d.log" || fail "[$d] legacy binary did not start"
+    # A fresh database has no root account until the setup API creates it.
+    setup=$(curl -fsS -H 'Content-Type: application/json' \
+      -d '{"username":"root","password":"rehearsal","confirmPassword":"rehearsal"}' \
+      "http://127.0.0.1:$PORT_LEGACY/api/setup") || fail "[$d] legacy setup request failed"
     stop_binary
 
     log "[$d] seeding a wallet above 2^31"
     cnt=$(query "$d" "SELECT COUNT(*) FROM users WHERE id=1" | norm) || fail "[$d] user count query failed"
-    [ "$cnt" = "1" ] || fail "[$d] expected user id=1 to exist after the legacy start (found $cnt rows); cannot seed"
+    [ "$cnt" = "1" ] || fail "[$d] expected user id=1 to exist after the legacy start (found $cnt rows); cannot seed. Setup answered: $setup"
     query "$d" "UPDATE users SET quota=5000000000, used_quota=3000000000 WHERE id=1" >/dev/null || fail "[$d] seed UPDATE failed"
     want_wallet="1 5000000000 3000000000"
     got=$(wallet_row "$d")
