@@ -16,17 +16,31 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
+import { statusQueryOptions } from '@/lib/status-query'
 
 import { SidebarModulesCard } from '../components/sidebar-modules-card'
+
+function renderCard(sidebarModulesAdmin: string) {
+  const client = new QueryClient()
+  client.setQueryData([...statusQueryOptions.queryKey], {
+    SidebarModulesAdmin: sidebarModulesAdmin,
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <SidebarModulesCard />
+    </QueryClientProvider>
+  )
+}
 
 describe('SidebarModulesCard labels', () => {
   it('uses the short section and module labels', () => {
     vi.spyOn(api, 'get').mockResolvedValue({ data: { success: false } })
-    render(<SidebarModulesCard />)
+    renderCard('')
     for (const label of [
       'General',
       'Personal',
@@ -50,5 +64,14 @@ describe('SidebarModulesCard labels', () => {
     ]) {
       expect(screen.queryByText(old)).toBeNull()
     }
+  })
+  it('hides the modules an administrator turned off for everyone', () => {
+    vi.spyOn(api, 'get').mockResolvedValue({ data: { success: false } })
+    renderCard(
+      JSON.stringify({ chat: { enabled: false }, console: { token: false } })
+    )
+    expect(screen.queryByText('Chat')).toBeNull()
+    expect(screen.queryByText('API Keys')).toBeNull()
+    expect(screen.getByText('Usage Logs')).toBeVisible()
   })
 })
