@@ -174,6 +174,7 @@ failed to sync <operation> credit to user quota cache: <오류>
 failed to increase user quota: <오류>
 failed to decrease user quota: <오류>
 failed to sync aff transfer to user quota cache: <오류>
+failed to sync organization member limit to user quota cache (userId=<id>): <오류>
 failed to decrease user quota cache after subscription balance purchase: <오류>
 ```
 
@@ -233,7 +234,7 @@ WHERE id = <id>;
 
 ## 7. 알려진 한계
 
-- **해시가 지워지는 경우:** Redis 재시작(영속성 없음)이나 장애 조치, 수동 `DEL`, 조직 기능의 캐시 무효화, 캐시 스키마 버전이 바뀌는 업그레이드. 그 순간의 배치 대기분만큼 초과 사용이 가능하다.
+- **해시가 지워지는 경우:** Redis 재시작(영속성 없음)이나 장애 조치, 수동 `DEL`, 조직에서 멤버를 뺄 때(대기분이 반영된 뒤 복구 목록이 한 번 더 지움), 캐시 스키마 버전이 바뀌는 업그레이드. 그 순간의 배치 대기분만큼 초과 사용이 가능하다.
 - **API 키 잔액:** API 키 캐시(`token:*`)는 바꾸지 않았다. 지갑을 차감하지 않는 요청(구독 플랜)에서 키 한도만 상한이면 배치 대기분만큼 키 한도를 넘을 수 있다.
 - **배치 쓰기의 이중 반영:** DB 쓰기 오류가 실제로는 적용된 뒤 돌아오면 재시도가 같은 차감을 한 번 더 반영한다. DB가 틀린 쪽이며 6.4절 절차로 대조한다.
 - **노드 사이 시계 차이:** `FreshUntil`은 앱 서버 시계로 쓰고 비교한다. 서버 사이 시계 차이가 `max(SYNC_FREQUENCY, 60)`초를 넘으면 인증 fence 여유가 줄어든다. 모든 앱 서버에 NTP를 켠다.

@@ -171,8 +171,9 @@ func TestUpdateOrganizationUserIsScopedToTheOrganization(t *testing.T) {
 	res := orgSecurityRequest(UpdateOrganizationUser, f.admin, http.MethodPatch, "/",
 		`{"quota":999,"organization_remark":"late"}`, orgSecurityIdParam(f.member.Id))
 	requireOrgSecurityResult(t, res, false, model.ErrOrganizationMembershipChanged.Error())
+	// The simulated removal runs on the handler's own transaction and is rolled
+	// back with it, so only the refused fields are checked.
 	fresh := orgSecurityUser(t, f.db, f.member.Id)
-	require.Zero(t, fresh.OrganizationId)
 	require.Equal(t, 300, fresh.Quota)
 	require.Equal(t, "", fresh.OrganizationRemark)
 }

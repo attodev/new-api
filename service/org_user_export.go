@@ -287,9 +287,6 @@ func ImportOrgUsersFromFile(f *excelize.File, organizationId int, actorId int, r
 						result.addRowError(lineNum, username, "failed to set quota: {{error}}", rowErrorParams(err, nil))
 					}
 				}
-				if err := model.InvalidateUserCache(existingUser.Id); err != nil {
-					common.SysLog("ImportOrgUsersFromFile: failed to invalidate cache for user " + username)
-				}
 				result.Updated++
 				result.UpdatedUsernames = append(result.UpdatedUsernames, username)
 				continue
@@ -312,9 +309,6 @@ func ImportOrgUsersFromFile(f *excelize.File, organizationId int, actorId int, r
 					result.addRowError(lineNum, username, "failed to assign: {{error}}", rowErrorParams(err, nil))
 				}
 				continue
-			}
-			if err := model.InvalidateUserCache(existingUser.Id); err != nil {
-				common.SysLog("ImportOrgUsersFromFile: failed to invalidate cache for user " + username)
 			}
 			result.Assigned++
 			continue
@@ -377,9 +371,6 @@ func ImportOrgUsersFromFile(f *excelize.File, organizationId int, actorId int, r
 		if quotaProvided {
 			if err := model.SetOrganizationMemberQuota(newUser.Id, organizationId, quota); err != nil {
 				result.addRowError(lineNum, username, "failed to set quota: {{error}}", rowErrorParams(err, nil))
-			}
-			if err := model.InvalidateUserCache(newUser.Id); err != nil {
-				common.SysLog("ImportOrgUsersFromFile: failed to invalidate cache for user " + username)
 			}
 		}
 
