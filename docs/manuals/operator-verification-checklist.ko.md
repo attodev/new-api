@@ -99,7 +99,7 @@ redis-cli INFO persistence | grep -E "aof_enabled|aof_last_write_status"   # 1, 
 - 다른 용도와 Redis를 같이 쓰면 new-api 전용 인스턴스나 DB 번호를 분리한다(`noeviction`은 다른 용도의 키도 못 밀어내므로).
 - 시험 환경(compose)도 같은 설정으로 돌려 같은 동작을 본다.
 
-잔액 상주 확인(운영 앱 기동 뒤): `redis-cli TTL user:<활성 사용자 id>`가 수만 초(기본 86400)인지, `HGET user:<id> FreshUntil`이 있는지. 기본값을 바꾸려면 `QUOTA_CACHE_TTL`(0 이하면 upstream 동작). 자세한 운영 절차는 `docs/manuals/redis-quota-cache.ko.md`.
+잔액 상주 확인(운영 앱 기동 뒤): `redis-cli TTL user:<활성 사용자 id>`가 수만 초(기본 86400)인지, `HGET user:<id> CacheMAC`이 있는지. 기본값을 바꾸려면 `QUOTA_CACHE_TTL`(0 이하면 upstream 동작). 자세한 운영 절차는 `docs/manuals/redis-quota-cache.ko.md`.
 
 ## 3. 스테이징 기동과 브라우저 스모크
 

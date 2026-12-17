@@ -28,19 +28,19 @@
 
 **Files:** Create `model/auth_cache_integrity_fork_test.go`; cherry-pick `706144769`; Modify `model/user_cache.go`, `model/user_auth_cache.go`, `model/user_cache_fresh_fork.go`, `model/user_cache_fresh_fork_test.go`, `model/user_cache_fresh_fence_fork_test.go`, `model/user_quota_drift_fork_test.go`.
 
-**Interfaces:** Produces `writeUserCacheResident(user *UserBase, mac, includeQuotaArg string) (int, error)`; removes `UserBase.FreshUntil`, `userInfoFreshUntil`, `userInfoStale`, `errUserInfoStale`.
+**Interfaces:** Produces `writeUserCacheResident(user *UserBase, mac, includeQuotaArg string) error`; removes `UserBase.FreshUntil`, `userInfoFreshUntil`, `userInfoStale`, `errUserInfoStale`.
 
-- [ ] 역할 조작 테스트를 쓰고 지금 코드에서 실패하는지 확인한다.
-- [ ] cherry-pick하고 `UserBase` 충돌을 upstream 쪽으로 푼다.
-- [ ] 상주 스크립트: `CacheExpiresAt`·`CacheMAC`을 쓰고, 정수가 아닌 `Quota`를 바꾼 경우 2를 돌려준다. 2면 `requeueUserCacheRepair`.
-- [ ] 설계 §8의 나머지 포크 테스트를 더하고 `go test ./model ./middleware ./service ./controller`를 통과시킨다.
-- [ ] 되돌려 보기: 서명 분기를 upstream 순서로 되돌리면 "DB 조회 0회" 테스트가 실패하는지 확인한다.
-- [ ] 커밋.
+- [x] 역할 조작 테스트를 쓰고 지금 코드에서 실패하는지 확인한다.
+- [x] cherry-pick하고 `UserBase` 충돌을 upstream 쪽으로 푼다.
+- [x] 상주 스크립트: `CacheExpiresAt`·`CacheMAC`을 쓰고, 정수가 아닌 `Quota`를 바꾼 경우 2를 돌려준다. 2면 `requeueUserCacheRepair`.
+- [x] 설계 §8의 나머지 포크 테스트를 더하고 `go test ./model ./middleware ./service ./controller`를 통과시킨다.
+- [x] 되돌려 보기: 서명 분기를 upstream 순서로 되돌리면 "DB 조회 0회" 테스트가 실패하는지 확인한다.
+- [x] 커밋.
 
 ### Task 2: 전체 확인과 문서
 
 **Files:** Modify `docs/fork-overlays.md`, `docs/manuals/*.md`, `docs/2026-10-15-quota-cache-residency.md`.
 
-- [ ] build, vet, 전체 `go test ./...`.
-- [ ] 실제 PostgreSQL·Redis에서 업그레이드, 조작, 배치 차감을 확인한다.
-- [ ] `FreshUntil`을 설명하는 운영 문서와 overlay 목록을 고치고 커밋한다.
+- [x] build, vet, 전체 `go test ./...`.
+- [x] 실제 PostgreSQL·Redis에서 업그레이드, 조작, 배치 차감을 확인한다.
+- [x] `FreshUntil`을 설명하는 운영 문서와 overlay 목록을 고치고 커밋한다.

@@ -1,6 +1,6 @@
 # 인증 캐시 무결성 검증 설계 (upstream 706144769 반영)
 
-작성: 2026-12-17. 상태: 승인(2026-12-17). 대상 브랜치: `develop`. 관련: `2026-10-15-quota-cache-residency-design.md`(O12).
+작성: 2026-12-17. 상태: 구현 완료(2026-12-17). 대상 브랜치: `develop`. 관련: `2026-10-15-quota-cache-residency-design.md`(O12).
 
 ## 1. 목적
 
